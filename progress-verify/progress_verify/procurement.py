@@ -7,6 +7,7 @@ the required values, and material received can be set against the work done."""
 from __future__ import annotations
 
 import csv
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -18,6 +19,7 @@ from . import photos
 from .document import Bold, Doc
 from .engine import unit_key
 from .qc import suggest
+from .invoicechecks import _number
 from .model import HUNDRED, ZERO, InvoiceLine, Issue, OrderLine, Procurement, money, qty_text
 
 SUPPLIER_NOISE = {"ltd", "limited", "pvt", "private", "llp", "llc", "co", "company", "inc", "the"}
@@ -261,12 +263,12 @@ def _invoices(data: Procurement, as_of: date, orders: dict, numbers: set, issue)
         status = orders.get((po, material))
         if status and not who:
             who = _supplier(status.order.supplier)
-        same = (who, _compact(line.invoice), po, material, line.qty, billed)
+        same = (who, _number(line.invoice), po, material, line.qty, billed)
         duplicate = same in entered
         entered.add(same)
         signature = (who, material, line.qty, billed, line.date)
         other = alike.setdefault(signature, line.invoice)
-        if _compact(other) != _compact(line.invoice):
+        if _number(other) != _number(line.invoice):
             issue("warning", "invoice", f"Invoice {line.invoice} has the same supplier, material, quantity, amount and date as {other}: check it is not billed twice", line.invoice)
         quantity = -abs(line.qty) if credit else line.qty
         if status:
@@ -385,12 +387,15 @@ def document(result: ProcurementResult) -> Doc:
     doc = Doc()
     doc.title(f"Procurement check: {contract.title or result.data.root.name}")
     doc.text(f"Records up to {result.as_of}. Amounts in {contract.currency}, before taxes.")
-    doc.section("Invoices not yet paid")
-    doc.table(["", "Amount"], [
-        ["Billed", f"{result.billed:,.2f}"],
-        ["Held", f"{result.held:,.2f}"],
-        [Bold("Payable now"), Bold(f"{result.payable:,.2f}")],
-    ], 1)
+    if not result.orders:
+        doc.text("No purchase orders are loaded, so quantities and rates were not matched: only the invoices themselves were checked.")
+    else:
+        doc.section("Invoices not yet paid")
+        doc.table(["", "Amount"], [
+            ["Billed", f"{result.billed:,.2f}"],
+            ["Held", f"{result.held:,.2f}"],
+            [Bold("Payable now"), Bold(f"{result.payable:,.2f}")],
+        ], 1)
     for severity, title in (("error", "Errors to resolve before paying"), ("warning", "Things to check"), ("info", "Notes")):
         if found := [i for i in result.issues if i.severity == severity]:
             doc.section(f"{title} ({len(found)})")
@@ -443,12 +448,18 @@ def _safe_cell(text: str) -> str:
 
 
 def write_outputs(result: ProcurementResult, folder: Path) -> tuple[Path, Path]:
-    """Writes procurement.md, procurement.html and payables.csv."""
+    """Writes procurement.md, procurement.html, payables.csv and a summary for the screen."""
     folder.mkdir(parents=True, exist_ok=True)
     report, payables = folder / "procurement.md", folder / "payables.csv"
     doc = document(result)
     report.write_text(doc.markdown(), encoding="utf-8")
     (folder / "procurement.html").write_text(doc.html(), encoding="utf-8")
+    (folder / "procurement.json").write_text(json.dumps({
+        "orders": bool(result.orders), "currency": result.data.contract.currency,
+        "billed": str(result.billed), "held": str(result.held), "payable": str(result.payable),
+        "errors": sum(i.severity == "error" for i in result.issues), "warnings": sum(i.severity == "warning" for i in result.issues),
+        "first": [i.message for i in result.issues if i.severity != "info"][:8],
+    }), encoding="utf-8")
     with payables.open("w", newline="", encoding="utf-8-sig") as handle:
         out = csv.writer(handle)
         out.writerow(["invoice", "date", "supplier", "order", "material", "billed_qty", "billed_rate", "billed_amount",

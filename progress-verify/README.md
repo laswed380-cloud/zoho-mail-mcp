@@ -156,11 +156,12 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 - **Monitoring:** progress against the plan.
 
 1. To see it work, press **Load the made-up demo project**, then **Run the checks**.
-2. To check a contractor's bill from your own spreadsheets, make a **New project** and
-   press **Check a contractor's bill** (below).
-3. For everything else (quality, procurement, inspections, plan), download the **blank
-   workbook**, fill in the sheets you need, upload it with the photos (a `.zip` is
-   fine) and press **Run the checks**.
+2. To check a contractor's bill, or your purchases and invoices, from your own
+   spreadsheets, make a **New project** and press **Check a contractor's bill** or
+   **Check purchases and invoices** (both below).
+3. For everything else (quality, inspections, plan), download the **blank workbook**,
+   fill in the sheets you need, upload it with the photos (a `.zip` is fine) and press
+   **Run the checks**.
 
 ## Check a contractor's bill
 
@@ -195,6 +196,38 @@ PDFs and scans are not read. Ask for the spreadsheet the document was made from.
 
 Not tested: a real contractor's running bill (none is published), and a priced BOQ
 drawn up by a private firm.
+
+## Check purchases and invoices
+
+1. **Purchase orders**, then **delivery notes (GRN)**: any spreadsheet with the order
+   or note number, item, quantity and, for orders, rate.
+2. **Supplier invoices**: your purchase register exported to Excel, for example from
+   your accounting program. Turn on stock item details so that quantities and rates can
+   be matched; without them the invoices are still checked by themselves.
+3. Items are often worded differently on the order, the delivery note and the invoice.
+   The same words in another order are matched; anything less certain is put to you to
+   pick, and different sizes or grades are never taken for one another by themselves.
+4. **Check**: what is billed, held and payable against orders and deliveries, and a
+   list to resolve in Excel.
+
+It points out: rate above the order, billed but not delivered, rejected goods, a line
+or an invoice entered twice (`AC/007` and `ac-7` are the same number), GSTIN numbers
+that are mistyped, CGST and SGST that differ, the wrong kind of GST for the supplier's
+state, invoices dated before their order, late and missing deliveries.
+
+A correct GSTIN check digit does not show the number is registered, and cannot catch
+every typo. It does not compare with GSTR-2B.
+
+### What this was tested on
+
+| Test | Result |
+| --- | --- |
+| GSTIN check digit, against the `python-stdnum` library on 40,000 made-up numbers | Agreed on every one |
+| 20,000 real purchase lines ([State of California](https://data.ca.gov/dataset/purchase-order-data), 2012-2015), read as an order register | All 19,981 lines that have a quantity and price were read |
+| 5,000 of those lines as orders, deliveries and invoices | Each step took under 4 seconds on a 4-core computer |
+| Registers **made for the test**, one laid out like a Tally columnar export, with planted faults | Every fault reported |
+
+Not tested: a real export from your accounting program, and your own orders.
 
 ## Filling in the workbook
 
@@ -293,10 +326,12 @@ picture, so captions can sway it.
 
 ## Paperwork checks: not proven yet, and not done
 
-- **No real contractor's bill, invoice register or test report** has been through it
-  yet. BOQs have (see above). Compare its first real results with your own working.
+- **No real contractor's bill, accounting export or test report** of yours has been
+  through it yet. Real BOQs and real purchase lines have (see above). Compare its first
+  results with your own working.
 - Nothing is measured from photos. Quantities come from the measurement records.
-- It does not read PDFs or scans: invoices, test reports and labels are typed in.
+- It does not read PDFs or scans: it needs spreadsheets; test reports and labels are
+  typed in.
 - Photo dates and GPS can be edited.
 - Not computed: price escalation, new rates for quantity deviations, interest.
   Procurement amounts are before tax.

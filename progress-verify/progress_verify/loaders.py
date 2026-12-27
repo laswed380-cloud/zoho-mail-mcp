@@ -173,6 +173,7 @@ DELIVERY_COLUMNS = {
     "ref": DELIVERY_REF,
     "date": ["date", "received on"],
     "po": PO,
+    "supplier": SUPPLIER,
     "material": MATERIAL,
     "unit": UNIT,
     "qty": [*QTY, "received qty", "quantity received"],
@@ -1077,6 +1078,22 @@ def load_project(folder: str | Path) -> Project:
 PROCUREMENT_TABLES = ("orders", "deliveries", "invoices")
 
 
+def load_orders(source: Source, currency: str | None = None, warnings: list[str] | None = None) -> list[OrderLine]:
+    orders = []
+    for row, rec in read_table(source, ORDER_COLUMNS, ["po", "material", "qty", "rate"], ("rate",), currency, warnings):
+        where = f"{source.name} row {row}"
+        if rec.get("qty") is None and rec.get("rate") is None:
+            continue
+        _required(rec, ("po", "material", "qty", "rate"), where)
+        orders.append(OrderLine(
+            po=str(rec["po"]), supplier=_text(rec.get("supplier")), material=str(rec["material"]),
+            qty=to_decimal(rec["qty"], where), rate=to_decimal(rec["rate"], where), unit=_text(rec.get("unit")),
+            date=to_date(rec["date"], where) if rec.get("date") is not None else None,
+            due=to_date(rec["due"], where) if rec.get("due") is not None else None, row=row,
+        ))
+    return orders
+
+
 def load_procurement(folder: str | Path) -> Procurement:
     files = Folder(folder)
     contract = read_contract(files, required=False)
@@ -1084,19 +1101,13 @@ def load_procurement(folder: str | Path) -> Procurement:
     warnings: list[str] = []
     data = Procurement(root=files.root, contract=contract, input_warnings=warnings)
 
-    orders = files.find("orders", required=files.has("invoices", "deliveries"))
+    # A register of invoices can be checked by itself; matching it to quantities and rates needs the orders.
+    registered = (files.root / "invoice_register.csv").exists()
+    orders = files.find("orders", required=files.has("invoices", "deliveries") and not registered)
     if orders:
-        for row, rec in read_table(orders, ORDER_COLUMNS, ["po", "material", "qty", "rate"], ("rate",), currency, warnings):
-            where = f"{orders.name} row {row}"
-            if rec.get("qty") is None and rec.get("rate") is None:
-                continue
-            _required(rec, ("po", "material", "qty", "rate"), where)
-            data.orders.append(OrderLine(
-                po=str(rec["po"]), supplier=_text(rec.get("supplier")), material=str(rec["material"]),
-                qty=to_decimal(rec["qty"], where), rate=to_decimal(rec["rate"], where), unit=_text(rec.get("unit")),
-                date=to_date(rec["date"], where) if rec.get("date") is not None else None,
-                due=to_date(rec["due"], where) if rec.get("due") is not None else None, row=row,
-            ))
+        data.orders = load_orders(orders, currency, warnings)
+    elif registered:
+        return data
     if source := files.find("deliveries"):
         for row, rec in read_table(source, DELIVERY_COLUMNS, ["ref", "date", "material", "qty"]):
             where = f"{source.name} row {row}"
@@ -1110,6 +1121,7 @@ def load_procurement(folder: str | Path) -> Procurement:
                 ref=str(rec["ref"]), date=to_date(rec["date"], where), po=_text(rec.get("po")),
                 material=str(rec["material"]), qty=qty, rejected=rejected, unit=_text(rec.get("unit")),
                 received_by=_text(rec.get("received_by")), photos=_photos(rec.get("photos")), row=row,
+                supplier=_text(rec.get("supplier")),
             ))
     if source := files.find("invoices"):
         for row, rec in read_table(source, INVOICE_COLUMNS, ["invoice", "material", "qty"], ("rate", "amount"), currency, warnings):

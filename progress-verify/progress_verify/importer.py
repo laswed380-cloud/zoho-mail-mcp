@@ -260,7 +260,7 @@ def number(value) -> Decimal | None:
     if isinstance(value, (int, float)):
         text = f"{value:.6f}".rstrip("0").rstrip(".")
     else:
-        text = re.sub(r"^\s*(rs\.?|inr|₹)\s*|\s*/-\s*$|,|\s+(?=\d)", "", str(value).strip(), flags=re.I)
+        text = re.sub(r"^\s*(rs\.?|inr|₹|\$|€|£)\s*|\s*/-\s*$|,|\s+(?=\d)", "", str(value).strip(), flags=re.I)
     if not re.fullmatch(r"-?\d+(\.\d+)?|-?\.\d+", text):
         return None
     try:
@@ -592,7 +592,7 @@ def _write(path: Path, heading: list, rows: list) -> None:
         writer = csv.writer(file)
         writer.writerow(heading)
         # A cell that starts like a formula would be run by Excel.
-        writer.writerows([[f"'{v}" if isinstance(v, str) and v[:1] in "=+@" else "" if v is None else v for v in row] for row in rows])
+        writer.writerows([[f"'{v}" if isinstance(v, str) and v.startswith(("=", "+", "@")) else "" if v is None else v for v in row] for row in rows])
 
 
 def write_boq(reading: Reading, path: Path) -> None:

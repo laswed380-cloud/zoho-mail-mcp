@@ -50,11 +50,11 @@ def table(headings: list[str], rows: list[str]) -> str:
 # The five steps --------------------------------------------------------------
 
 
-def _upload(app, name: str, kind: str, button: str) -> str:
+def _upload(app, name: str, kind: str, button: str, action: str = "/bill/upload") -> str:
     inner = (f'<input type="hidden" name="name" value="{e(name)}"><input type="hidden" name="kind" value="{kind}">'
              f'<input type="file" name="files" accept="{".xlsx,.csv" if kind == "measurements" else ".xlsx,.xlsm,.xls,.csv"}" required> '
              f"<button>{button}</button>")
-    return app.form("/bill/upload", inner, upload=True)
+    return app.form(action, inner, upload=True)
 
 
 def _status(work) -> str:
@@ -185,7 +185,7 @@ def _results(app, name: str) -> str:
 # Showing what was read ---------------------------------------------------
 
 
-def _choices(query: dict, auto: importer.Reading, kind: str) -> dict:
+def _choices(query: dict, auto, roles: tuple) -> dict:
     """The sheets and columns a person changed in the preview."""
     if not query.get("custom"):
         return {}
@@ -195,7 +195,7 @@ def _choices(query: dict, auto: importer.Reading, kind: str) -> dict:
             choose[entry.name] = None
             continue
         head = query.get(f"head_{i}", "")
-        columns = {role: int(query[f"c_{i}_{role}"]) for role in ROLES[kind] if query.get(f"c_{i}_{role}", "").isdigit()}
+        columns = {role: int(query[f"c_{i}_{role}"]) for role in roles if query.get(f"c_{i}_{role}", "").isdigit()}
         if head.isdigit() and int(head) and (int(head) != entry.heading_row or columns != entry.columns):
             choose[entry.name] = (int(head), columns)
     return choose
@@ -214,11 +214,11 @@ def _read(folder: Path, kind: str, stored: str, query: dict) -> tuple[importer.R
     if auto is None:
         # Still offer the column choosers, so a layout we did not recognise can be pointed out.
         auto = importer.Reading(sheets=importer.outline(path))
-        choose = _choices(query, auto, kind)
+        choose = _choices(query, auto, ROLES[kind])
         if not choose or all(v is None for v in choose.values()):
             return None, auto, why
     else:
-        choose = _choices(query, auto, kind)
+        choose = _choices(query, auto, ROLES[kind])
         if not choose:
             return auto, auto, ""
     try:
@@ -227,7 +227,7 @@ def _read(folder: Path, kind: str, stored: str, query: dict) -> tuple[importer.R
         return None, auto, str(exc)
 
 
-def _sheet_choosers(auto: importer.Reading, query: dict, kind: str) -> str:
+def _sheet_choosers(auto, query: dict, roles: tuple, names: dict = importer.NAMES) -> str:
     custom = bool(query.get("custom"))
     out = []
     for i, entry in enumerate(auto.sheets):
@@ -235,7 +235,7 @@ def _sheet_choosers(auto: importer.Reading, query: dict, kind: str) -> str:
         head = query.get(f"head_{i}") if custom and query.get(f"head_{i}") else str(entry.heading_row or "")
         columns = entry.columns
         if custom:
-            columns = {role: int(query[f"c_{i}_{role}"]) for role in ROLES[kind] if query.get(f"c_{i}_{role}", "").isdigit()}
+            columns = {role: int(query[f"c_{i}_{role}"]) for role in roles if query.get(f"c_{i}_{role}", "").isdigit()}
         headings = entry.preview[int(head) - 1] if head.isdigit() and 0 < int(head) <= len(entry.preview) else []
         width = max([len(row) for row in entry.preview] + [c + 1 for c in columns.values()] + [1])
 
@@ -245,9 +245,9 @@ def _sheet_choosers(auto: importer.Reading, query: dict, kind: str) -> str:
                     f'{": " + e(text) if text else ""}</option>')
 
         selects = "".join(
-            f'<span class="field"><label>{e(importer.NAMES[role])}</label><select name="c_{i}_{role}"><option value="">—</option>'
+            f'<span class="field"><label>{e(names[role])}</label><select name="c_{i}_{role}"><option value="">—</option>'
             + "".join(option(c, columns.get(role)) for c in range(min(width, 60))) + "</select></span>"
-            for role in ROLES[kind])
+            for role in roles)
         sample = "".join("<tr><td>" + str(n) + "</td>" + "".join(f"<td>{e(v[:30])}</td>" for v in row[:14]) + "</tr>"
                          for n, row in enumerate(entry.preview[:14], start=1) if any(row))
         out.append(
@@ -269,7 +269,7 @@ def preview_page(app, name: str, query: dict) -> str:
     out = [STYLE, f'<p><a href="/bill?name={quoted}">← Back, without using this</a></p>',
            f"<h1>What was read: {billing.KINDS[kind]}</h1><p class='note'>{e(stored.partition('-')[2])}</p>"]
     adjust = (f'<form method="get" action="/bill/preview">{base}<input type="hidden" name="custom" value="1">'
-              + _sheet_choosers(auto, query, kind) + "<button>Read again with these choices</button></form>")
+              + _sheet_choosers(auto, query, ROLES[kind]) + "<button>Read again with these choices</button></form>")
     if reading is None:
         out.append(f'<p class="warn">{e(why)}</p><p>Tick the sheet that holds the table, say which row has the headings and '
                    "which column is which, then read again.</p>" + adjust)

@@ -218,6 +218,7 @@ class Delivery:
     received_by: str = ""
     photos: list[str] = field(default_factory=list)
     row: int = 0
+    supplier: str = ""
 
 
 @dataclass

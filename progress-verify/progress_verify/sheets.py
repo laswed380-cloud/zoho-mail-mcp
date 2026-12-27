@@ -25,11 +25,20 @@ class Sheet:
     unsaved: set = field(default_factory=set)  # (row, column) of formulas saved without a result
     hidden: bool = False
     hidden_columns: set = field(default_factory=set)
+    units: dict = field(default_factory=dict)  # (row, column) -> a unit written by the number format: 10 shown as "10 Nos"
 
 
 def _places(number_format: str) -> int | None:
     match = re.fullmatch(r"0\.(0+)", number_format or "")
     return len(match.group(1)) if match else None
+
+
+def _unit(number_format: str) -> str:
+    """The unit an accounting program puts in a number's format, such as 0.000" MT" or 0.00"/Nos"."""
+    words = "".join(re.findall(r'"([^"]*)"', (number_format or "").split(";")[0])).strip(" /.-")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z .]{0,11}", words) or words.casefold() in ("dr", "cr", "rs", "inr", "usd"):
+        return ""
+    return words
 
 
 def _xlsx(path: Path) -> list[Sheet]:
@@ -53,6 +62,8 @@ def _xlsx(path: Path) -> list[Sheet]:
                 values.append(cell.value)
                 if isinstance(cell.value, float) and (places := _places(getattr(cell, "number_format", ""))):
                     sheet.decimals[r, c] = places
+                if isinstance(cell.value, (int, float)) and (unit := _unit(getattr(cell, "number_format", ""))):
+                    sheet.units[r, c] = unit
                 if formula.data_type == "f" and cell.value is None and cell.data_type != "str":
                     sheet.unsaved.add((r, c))
             sheet.rows.append(values)
@@ -93,6 +104,8 @@ def _xls(path: Path) -> list[Sheet]:
                     number_format = book.format_map.get(book.xf_list[tab.cell_xf_index(r, c)].format_key)
                     if number_format and (places := _places(number_format.format_str)):
                         sheet.decimals[r, c] = places
+                    if number_format and (unit := _unit(number_format.format_str)):
+                        sheet.units[r, c] = unit
                 values.append(value)
             sheet.rows.append(values)
         sheet.merged = [(r1, r2 - 1, c1, c2 - 1) for r1, r2, c1, c2 in tab.merged_cells]

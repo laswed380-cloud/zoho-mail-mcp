@@ -20,7 +20,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import billscreen
+from . import billscreen, buyscreen
 from .cameras import screen
 from .cameras.engine import Monitor
 from .document import page
@@ -169,7 +169,9 @@ class App:
         hidden = f'<input type="hidden" name="name" value="{e(name)}">'
         out = [f"<p><a href='/'>All projects</a></p><h1>{e(name)}</h1>",
                f"<p><a href='/bill?name={quoted}'><strong>Check a contractor's bill</strong></a>, step by step, "
-               "from your own BOQ and bill spreadsheets.</p>"]
+               "from your own BOQ and bill spreadsheets.</p>",
+               f"<p><a href='/buy?name={quoted}'><strong>Check purchases and invoices</strong></a> from your purchase "
+               "orders, delivery notes and purchase register.</p>"]
 
         results = []
         for label, stem, table in (("Bill, progress and quality check", "report", "certificate.csv"),
@@ -236,6 +238,9 @@ class App:
         if path.startswith("/bill/"):
             if result := billscreen.post(self, path, fields, files):
                 return result
+        if path.startswith("/buy/"):
+            if result := buyscreen.post(self, path, fields, files):
+                return result
         if path.startswith(CAMERA_PATHS):
             if result := screen.post(self, path, fields):
                 return result
@@ -248,6 +253,8 @@ def back(path: str, fields: dict) -> str:
         return screen.fallback(path, fields)
     if path.startswith("/bill/"):
         return billscreen.fallback(path, fields)
+    if path.startswith("/buy/"):
+        return buyscreen.fallback(path, fields)
     return "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
 
 
@@ -306,7 +313,8 @@ def handler(app: App, port: int):
                         return self.reply(200, path.read_bytes())
                     return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8" if file.endswith(".md") else "text/csv; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{file}"'})
-                found = billscreen.get(app, url.path, query) if url.path.startswith("/bill") else screen.get(app, url.path, query)
+                pages = billscreen if url.path.startswith("/bill") else buyscreen if url.path.startswith("/buy") else screen
+                found = pages.get(app, url.path, query)
                 if isinstance(found, str):
                     script = url.path in ("/camera", "/area", "/teach")
                     return self.show(found, query.get("msg", ""), script=script)
