@@ -325,7 +325,7 @@ def handler(app: App, port: int):
                     if app.gate.open_to(self.headers.get("Cookie")):
                         return self.move("/")
                     return self.show(product.login_page(app), query.get("msg", ""))
-                if not app.gate.open_to(self.headers.get("Cookie")) and not url.path.startswith("/static/"):
+                if not app.gate.open_to(self.headers.get("Cookie")) and url.path != "/static/draw.js":
                     return self.move("/login")
                 if url.path == "/about":
                     return self.show(product.about_page(app), query.get("msg", ""))

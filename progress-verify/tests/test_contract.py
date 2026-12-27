@@ -263,9 +263,12 @@ def test_the_screen(site, tmp_path):
 
     # Saving the bill's terms afterwards keeps them, and a completion date can be added there.
     post(base, app, "/bill/terms", {"name": "Wall", "period_to": "2026-05-31", "retention_pct": "2.5", "retention_cap_pct": "2.5",
-                                     "ld_pct_per_week": "0.2333", "ld_cap_pct": "10", "completion_date": "2026-04-30"})
+                                     "ld_pct_per_week": "0.2333", "ld_cap_pct": "10", "completion_date": "2026-04-30", "extension_days": "14"})
     saved = json.loads((app.project("Wall") / "contract.json").read_text(encoding="utf-8"))
-    assert saved["completion_date"] == "2026-04-30" and saved["ld_pct_per_week"] == "0.2333"
+    assert saved["completion_date"] == "2026-04-30" and saved["ld_pct_per_week"] == "0.2333" and saved["extension_days"] == 14
+    assert 'name="extension_days" type="text" value="14"' in get(base, "/bill?name=Wall").decode()
+    refused = post(base, app, "/bill/terms", {"name": "Wall", "period_to": "2026-05-31", "extension_days": "2.5"})
+    assert "whole number of days" in refused
 
     shown = post(base, app, "/contract/remove", {"name": "Wall", "file": "contract-tender.pdf"})
     assert "The documents changed" in shown

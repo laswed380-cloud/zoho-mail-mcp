@@ -4,8 +4,8 @@ Two things in one program that runs on your own computer:
 
 1. **Camera rules.** It watches CCTV and sends an alert, with a picture, when a rule
    you set is broken.
-2. **Paperwork checks.** It compares bills, progress, test results and invoices with
-   the records, and says what does not add up.
+2. **Paperwork checks.** It finds the terms in a contract, compares bills, progress,
+   test results and invoices with the records, and says what does not add up.
 
 It helps a person check. It does not replace one.
 Separate from the mail server in the folder above; it shares nothing with it.

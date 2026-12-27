@@ -114,6 +114,7 @@ def bill_page(app, name: str) -> str:
                           + "<br>" + field("Advance paid (amount)", "advance_paid") + field("Advance recovery %", "advance_recovery_pct")
                           + field("Quantity allowed above BOQ %", "variation_tolerance_pct")
                           + "<br>" + field("Completion date", "completion_date", kind="date")
+                          + field("Extension of time granted, days", "extension_days")
                           + field("Delay damages % per week", "ld_pct_per_week") + field("Delay damages limit %", "ld_cap_pct")
                           + "<br><button>Save terms</button>")
 

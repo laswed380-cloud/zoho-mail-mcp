@@ -196,7 +196,7 @@ def terms(folder: Path) -> dict:
         "variation_tolerance_pct": contract.get("variation_tolerance_pct", ""), "tax_pct": contract.get("tax_pct", ""),
         "tender_pct": tender.lstrip("+-"), "tender_side": "below" if below else "above",
         "completion_date": contract.get("completion_date", ""), "ld_pct_per_week": contract.get("ld_pct_per_week", ""),
-        "ld_cap_pct": contract.get("ld_cap_pct", ""),
+        "ld_cap_pct": contract.get("ld_cap_pct", ""), "extension_days": contract.get("extension_days", ""),
         **{name: deductions.get(name, "") for name in DEDUCTIONS},
         "bill_no": bill.get("bill_no", ""), "period_to": bill.get("period_to", ""),
     }
@@ -256,6 +256,13 @@ def save_terms(folder: Path, fields: dict[str, str]) -> str:
         contract.pop("completion_date", None)
         if fields["completion_date"].strip():
             contract["completion_date"] = loaders.to_date(fields["completion_date"].strip(), "Completion date").isoformat()
+    if "extension_days" in fields:
+        contract.pop("extension_days", None)
+        if days := str(fields["extension_days"]).strip():
+            number = loaders.to_decimal(days, "Extension of time, days")
+            if number != int(number) or not 0 <= number <= 3650:
+                raise InputError("Give the extension of time as a whole number of days")
+            contract["extension_days"] = int(number)
     contract.pop("tender_pct", None)
     if given["tender_pct"]:
         number = loaders.to_decimal(given["tender_pct"], "Tender percentage")
