@@ -1,0 +1,7 @@
+Invoice no,Date,Supplier,Order no,Material,Unit,Quantity,Rate,Amount,Paid
+DCT/221,2026-10-14,Demo Cement Traders,PO-101,Cement OPC 53,bag,600,390,234000,yes
+DCT/305,2026-11-20,Demo Cement Traders,PO-101,Cement OPC 53,bag,600,390,234000,
+DCT/330,2026-12-09,Demo Cement Traders,PO-101,Cement OPC 53,bag,200,390,78000,
+DSS/88,2026-11-02,Demo Steel Supplies,PO-102,Steel Fe500 12mm,t,12,62000,744000,
+DBW/45,2026-12-12,Demo Brick Works,PO-103,Brick,nos,59500,9.5,565250,
+DBW/45,2026-12-12,Demo Brick Works,PO-103,Brick,nos,59500,9.5,565250,

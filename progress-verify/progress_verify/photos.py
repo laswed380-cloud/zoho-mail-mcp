@@ -42,9 +42,12 @@ class PhotoUse:
 def resolve(root: Path, ref: str) -> Path | None:
     """The file for a photo reference. Only files inside the project folder count."""
     for candidate in (root / ref, root / "photos" / ref):
-        path = candidate.resolve()
-        if path.is_relative_to(root) and path.is_file():
-            return path
+        try:
+            path = candidate.resolve()
+            if path.is_relative_to(root) and path.is_file():
+                return path
+        except (OSError, ValueError):  # not a possible file name
+            pass
     return None
 
 
@@ -57,6 +60,22 @@ def perceptual_hash(image) -> int | None:
     basis = np.cos(np.pi * (2 * n[None, :] + 1) * n[:, None] / 64)
     low = (basis @ pixels @ basis.T)[:8, :8].ravel()[1:]
     return int("".join("1" if bit else "0" for bit in low > np.median(low)), 2)
+
+
+def same_picture(a: Path, b: Path) -> str | None:
+    """'identical' (the same file), 'alike' (nearly the same picture) or None."""
+    if a.read_bytes() == b.read_bytes():
+        return "identical"
+    if Image is None:
+        return None
+    try:
+        with Image.open(a) as one, Image.open(b) as two:
+            first, second = perceptual_hash(one), perceptual_hash(two)
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return None
+    if first is None or second is None or bin(first ^ second).count("1") > NEAR_DUPLICATE_BITS:
+        return None
+    return "alike"
 
 
 def _degrees(values, ref) -> float:

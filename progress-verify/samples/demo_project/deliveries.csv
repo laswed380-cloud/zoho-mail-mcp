@@ -1,0 +1,7 @@
+Delivery note,Date,Order no,Material,Unit,Quantity,Rejected,Received by,Photos
+DC-11,2026-10-12,PO-101,Cement OPC 53,bag,600,0,Store keeper,dc11.jpg
+DC-19,2026-11-18,PO-101,Cement OPC 53,bag,600,20,Store keeper,dc19.jpg
+DC-23,2026-12-08,PO-101,Cement OPC 53,bag,200,0,Store keeper,dc23.jpg
+ST-7,2026-10-30,PO-102,Steel Fe500 12mm,t,11.2,0,Store keeper,st7.jpg
+BB-3,2026-11-25,PO-103,Brick,nos,30000,500,Store keeper,bb3.jpg
+BB-9,2026-12-10,PO-103,Brick,nos,30000,0,Store keeper,bb3.jpg

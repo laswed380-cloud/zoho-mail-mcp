@@ -134,6 +134,152 @@ class Contract:
     ai_counts_without_confirmation: bool = False
     hold_on_photo_errors: bool = False
     max_photo_age_days: int = 30
+    tax_pct: Decimal = ZERO  # added on the certifiable amount
+    deductions: list[tuple[str, Decimal]] = field(default_factory=list)  # (name, percent) taken from this bill
+    extension_days: int = 0  # granted extension of time
+    defect_days: int = 14  # an open defect older than this is flagged
+    rate_tolerance_pct: Decimal = ZERO
+    over_delivery_pct: Decimal = ZERO
+    delivery_photo_required: bool = False
+
+
+@dataclass
+class LabLimit:
+    test: str
+    items: list[str] = field(default_factory=list)  # empty: any item that has results
+    min_each: Decimal | None = None
+    max_each: Decimal | None = None
+    min_mean: Decimal | None = None
+    samples: int = 1
+    hold_if_failed: bool = True
+    hold_if_missing: bool = False
+
+
+@dataclass
+class LabResult:
+    code: str
+    location: str
+    test: str
+    date: date
+    value: Decimal
+    batch: str = ""  # results judged together; the date if not given
+    report: str = ""
+    photos: list[str] = field(default_factory=list)
+    row: int = 0
+
+
+@dataclass
+class Defect:
+    ref: str
+    description: str
+    raised: date
+    code: str = ""
+    location: str = ""
+    severity: str = "minor"
+    closed: date | None = None
+    closed_by: str = ""
+    hold: bool = True
+    photos: list[str] = field(default_factory=list)
+    closure_photos: list[str] = field(default_factory=list)
+    row: int = 0
+
+
+@dataclass
+class PlanLine:
+    code: str
+    start: date
+    finish: date
+
+
+@dataclass
+class OrderLine:
+    po: str
+    supplier: str
+    material: str
+    qty: Decimal
+    rate: Decimal
+    unit: str = ""
+    date: date | None = None
+    due: date | None = None
+    row: int = 0
+
+
+@dataclass
+class Delivery:
+    ref: str
+    date: date
+    po: str
+    material: str
+    qty: Decimal
+    rejected: Decimal = ZERO
+    unit: str = ""
+    received_by: str = ""
+    photos: list[str] = field(default_factory=list)
+    row: int = 0
+
+
+@dataclass
+class InvoiceLine:
+    invoice: str
+    supplier: str
+    po: str
+    material: str
+    qty: Decimal
+    rate: Decimal | None = None
+    amount: Decimal | None = None
+    unit: str = ""
+    date: date | None = None
+    paid: bool = False
+    row: int = 0
+
+
+@dataclass
+class Spec:
+    material: str
+    attribute: str
+    required: list[str]  # any one of these is acceptable
+
+
+@dataclass
+class Reading:
+    ref: str
+    material: str
+    attribute: str
+    observed: str
+    confirmed: bool = False
+    photo: list[str] = field(default_factory=list)
+    read_by: str = ""
+    row: int = 0
+
+
+@dataclass
+class Norm:
+    code: str
+    material: str
+    per_unit: Decimal
+    wastage_pct: Decimal = ZERO
+    unit: str = ""
+
+
+@dataclass
+class StockCount:
+    material: str
+    qty: Decimal
+    date: date
+
+
+@dataclass
+class Procurement:
+    root: Path
+    contract: Contract
+    orders: list[OrderLine] = field(default_factory=list)
+    deliveries: list[Delivery] = field(default_factory=list)
+    invoices: list[InvoiceLine] = field(default_factory=list)
+    specs: list[Spec] = field(default_factory=list)
+    readings: list[Reading] = field(default_factory=list)
+    norms: list[Norm] = field(default_factory=list)
+    stock: list[StockCount] = field(default_factory=list)
+    input_warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -157,3 +303,7 @@ class Project:
     # code -> (quantity, amount or None). None = no previous certificate file was given.
     certified_previous: dict[str, tuple[Decimal, Decimal | None]] | None = None
     input_warnings: list[str] = field(default_factory=list)
+    lab_limits: list[LabLimit] = field(default_factory=list)
+    lab_results: list[LabResult] = field(default_factory=list)
+    defects: list[Defect] = field(default_factory=list)
+    plan: list[PlanLine] = field(default_factory=list)

@@ -1,0 +1,4 @@
+Order no,Date,Supplier,Material,Unit,Quantity,Rate,Due date
+PO-101,2026-10-01,Demo Cement Traders,Cement OPC 53,bag,1400,390,2026-11-30
+PO-102,2026-10-05,Demo Steel Supplies,Steel Fe500 12mm,t,12,62000,2026-11-01
+PO-103,2026-11-01,Demo Brick Works,Brick,nos,60000,9,2026-12-15

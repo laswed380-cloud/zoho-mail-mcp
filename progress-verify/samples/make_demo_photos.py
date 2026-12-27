@@ -44,14 +44,26 @@ def draw(path: Path, taken: date | None, place=SITE) -> None:
     image.save(path, "JPEG", quality=80, exif=exif)
 
 
+# table, column naming the photos, column with the date
+SOURCES = [
+    ("measurements.csv", "Photos", "Date"), ("checks.csv", "Photos", "Date"), ("deliveries.csv", "Photos", "Date"),
+    ("defects.csv", "Photos", "Raised"), ("defects.csv", "Closure photos", "Closed"), ("labels.csv", "Photo", None),
+]
+
+
+def rows(name: str) -> list[dict]:
+    with (PROJECT / name).open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
 def main() -> None:
     first_used: dict[str, date] = {}
-    for name in ("measurements.csv", "checks.csv"):
-        with (PROJECT / name).open(newline="") as handle:
-            for row in csv.DictReader(handle):
-                for photo in filter(None, row["Photos"].split(";")):
-                    day = date.fromisoformat(row["Date"])
-                    first_used[photo] = min(day, first_used.get(photo, day))
+    delivered = {row["Delivery note"]: row["Date"] for row in rows("deliveries.csv")}
+    for name, column, dated in SOURCES:
+        for row in rows(name):
+            for photo in filter(None, row[column].split(";")):
+                day = date.fromisoformat(row[dated] if dated else delivered[row["Delivery note"]])
+                first_used[photo] = min(day, first_used.get(photo, day))
     (PROJECT / "photos").mkdir(exist_ok=True)
     for photo, day in first_used.items():
         taken = None if photo in NO_METADATA else PLANTED_DATE.get(photo, day)

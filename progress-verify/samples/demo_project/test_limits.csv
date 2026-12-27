@@ -1,0 +1,2 @@
+Test,Items,Min each,Max each,Min average,Samples required,Hold if failed,Hold if missing
+7-day cube strength,2.1,17,,,3,yes,no

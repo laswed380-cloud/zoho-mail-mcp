@@ -1,0 +1,3 @@
+NCR,Item,Location,Description,Raised,Severity,Closed,Closed by,Hold payment,Photos,Closure photos
+NCR-01,3.1,Floor 1,Uneven mortar joints on the east wall,2026-11-12,minor,2026-11-20,QA engineer,yes,ncr1_before.jpg,ncr1_after.jpg
+NCR-02,6.1,Terrace B,Membrane lap lifting at the parapet,2026-12-15,major,,,yes,ncr2_before.jpg,

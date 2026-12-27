@@ -9,10 +9,10 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
-from . import photos
+from . import monitor, photos, qc
 from . import sop as sop_rules
 from . import vision as vision_rules
 from .model import HUNDRED, ZERO, BoqItem, ClaimLine, Issue, Project, key, money, qty_text
@@ -104,11 +104,28 @@ class Result:
     progress_pct: Decimal
     time_pct: Decimal | None
     unmeasured: list[str]  # BOQ items with no measurement record
+    tax: Decimal = ZERO
+    deductions: list[tuple[str, Decimal, Decimal]] = field(default_factory=list)  # name, percent, amount
+    quality: qc.Quality = field(default_factory=qc.Quality)
+    plan: monitor.PlanStatus | None = None
 
 
 def unit_key(unit: str) -> str:
     text = re.sub(r"[^a-z0-9]", "", unit.casefold().replace("²", "2").replace("³", "3"))
     return next((name for name, aliases in UNIT_NAMES.items() if text in aliases), text)
+
+
+def installed_at(project: Project, day: date) -> dict[str, Decimal]:
+    """Work measured on site by `day`, per BOQ item, whether or not it is payable."""
+    latest: dict[tuple, Decimal] = {}
+    for m in sorted(project.measurements, key=lambda m: (m.date, m.row)):
+        trusted = m.source != "ai" or m.confirmed or project.contract.ai_counts_without_confirmation
+        if m.date <= day and m.code in project.boq and trusted:
+            latest[(m.code, key(m.location))] = m.qty
+    totals: dict[str, Decimal] = {}
+    for (code, _), qty in latest.items():
+        totals[code] = totals.get(code, ZERO) + qty
+    return totals
 
 
 def verify(project: Project, vision=None) -> Result:
@@ -140,6 +157,7 @@ def verify(project: Project, vision=None) -> Result:
 
     uses = [photos.PhotoUse(ref, m.code, m.location, m.date, "measurement") for m in measurements for ref in m.photos]
     uses += [photos.PhotoUse(ref, c.code, c.location, c.date, "check") for c in checks for ref in c.photos]
+    uses += qc.photo_uses(project, bill.period_to)
     photo_issues, photo_problems = photos.check_photos(project.root, uses, contract)
     issues += photo_issues
 
@@ -155,9 +173,13 @@ def verify(project: Project, vision=None) -> Result:
     def has_photo(record) -> bool:
         return any(photos.resolve(project.root, ref) for ref in record.photos)
 
+    places = {place: history[-1].location for place, history in measured.items()}
     for (code, place), records in checked.items():
         if code in project.boq and (code, place) not in measured:
-            issue("info", "sop", "Checks are recorded here but no measurement: is the location name the same in both files?", code, records[0].location)
+            known = [name for (c, _), name in places.items() if c == code]
+            issue("info", "sop", f"Checks are recorded here but no measurement: is the location name the same in both files?{qc.suggest(records[0].location, known)}", code, records[0].location)
+    quality = qc.check_quality(project, places, bill.period_to)
+    issues += quality.issues
 
     locations: list[LocationResult] = []
     for place, history in measured.items():
@@ -178,6 +200,7 @@ def verify(project: Project, vision=None) -> Result:
                 issue("warning", "sop", text, code, spot.location)
             for text in status.waivers:
                 issue("warning", "sop", text, code, spot.location)
+        spot.holds += quality.holds.get(place, [])
         if contract.hold_on_photo_errors and place in photo_problems:
             spot.holds.append("photo evidence has a problem (see the photo findings)")
         locations.append(spot)
@@ -190,7 +213,7 @@ def verify(project: Project, vision=None) -> Result:
             claim[line.code] = line
 
     certified_before = project.certified_previous
-    if certified_before is None:
+    if certified_before is None and project.claim:
         issue("warning", "claim", "No certified_previous file: earlier quantities are taken from the claim itself and are not checked")
     items: list[ItemResult] = []
     previous_gross = possible_recovery = ZERO
@@ -227,7 +250,7 @@ def verify(project: Project, vision=None) -> Result:
             _check_line(line, boq, previous, certified_before is not None, r, issue)
         else:
             r.claimed_cumulative = previous
-            if r.verified > previous:
+            if r.verified > previous and project.claim:
                 issue("info", "claim", f"{qty_text(r.verified)} {boq.unit} verified and {qty_text(previous)} certified, but nothing is claimed", code)
 
         certifiable = min(r.claimed_cumulative, r.verified, limit)
@@ -296,8 +319,17 @@ def verify(project: Project, vision=None) -> Result:
     retention = this_bill(contract.retention_pct, cap)
     advance = this_bill(contract.advance_recovery_pct, contract.advance_paid)
 
+    tax = money(certified_gross * contract.tax_pct / HUNDRED)
+    deductions = [(name, pct, money(certified_gross * pct / HUNDRED)) for name, pct in contract.deductions]
+
     # Schedule.
     verified = {r.code: r.verified for r in items if r.in_boq}
+    completion = contract.completion_date
+    if completion:
+        completion += timedelta(days=contract.extension_days)
+    plan = monitor.against_plan(project.boq, project.plan, verified, bill.period_to)
+    if plan and plan.planned_pct - plan.verified_pct > 5:
+        issue("warning", "schedule", f"Behind plan: {plan.planned_pct:.1f}% of the planned work was due by {bill.period_to}, {plan.verified_pct:.1f}% is verified")
 
     def progress(codes) -> Decimal:
         total = sum((project.boq[c].qty * project.boq[c].rate for c in codes), ZERO)
@@ -314,20 +346,21 @@ def verify(project: Project, vision=None) -> Result:
             issue("warning", "schedule", f"Milestone '{m.name}' was due {m.due}: {pct:.1f}% verified, {qty_text(m.required_pct)}% required")
 
     time_pct = None
-    if contract.start_date and contract.completion_date and contract.completion_date > contract.start_date:
+    if contract.start_date and completion and completion > contract.start_date:
         elapsed = (bill.period_to - contract.start_date).days
-        time_pct = max(ZERO, Decimal(elapsed) * HUNDRED / (contract.completion_date - contract.start_date).days)
+        time_pct = max(ZERO, Decimal(elapsed) * HUNDRED / (completion - contract.start_date).days)
 
     ld_exposure = ld_deducted = ZERO
-    if contract.completion_date and bill.period_to > contract.completion_date and progress_pct < HUNDRED:
-        weeks = math.ceil((bill.period_to - contract.completion_date).days / 7)
+    if completion and bill.period_to > completion and progress_pct < HUNDRED:
+        weeks = math.ceil((bill.period_to - completion).days / 7)
         pct = contract.ld_pct_per_week * weeks
         if contract.ld_cap_pct is not None:
             pct = min(pct, contract.ld_cap_pct)
         ld_exposure = money(value * pct / HUNDRED)
         if contract.deduct_ld:
             ld_deducted = max(ZERO, ld_exposure - bill.ld_deducted_previously)
-        issue("warning", "schedule", f"Completion date {contract.completion_date} passed {weeks} week(s) ago with {progress_pct:.1f}% verified. Delay damages exposure {contract.currency} {ld_exposure:,.2f}, {'deducted' if contract.deduct_ld else 'not deducted'} (extensions of time are not considered)")
+        allowed = f"{contract.extension_days} day(s) of extension included" if contract.extension_days else "no extension of time entered"
+        issue("warning", "schedule", f"Completion date {completion} passed {weeks} week(s) ago with {progress_pct:.1f}% verified. Delay damages exposure {contract.currency} {ld_exposure:,.2f}, {'deducted' if contract.deduct_ld else 'not deducted'} ({allowed})")
 
     # Optional model look at the photos behind each claimed location.
     seen: list[VisionResult] = []
@@ -355,9 +388,10 @@ def verify(project: Project, vision=None) -> Result:
         vision=seen, vision_name=getattr(vision, "name", "") if vision is not None else "",
         claimed_gross=claimed_gross, certified_gross=certified_gross, retention=retention,
         advance_recovery=advance, ld_exposure=ld_exposure, ld_deducted=ld_deducted,
-        net=certified_gross - retention - advance - ld_deducted,
+        net=certified_gross + tax - retention - advance - ld_deducted - sum((d[2] for d in deductions), ZERO),
         possible_recovery=possible_recovery, progress_pct=progress_pct, time_pct=time_pct,
         unmeasured=[c for c in project.boq if c not in {code for code, _ in measured}],
+        tax=tax, deductions=deductions, quality=quality, plan=plan,
     )
 
 
