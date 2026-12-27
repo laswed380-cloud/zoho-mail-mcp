@@ -1,5 +1,7 @@
 openpyxl>=3.1
 xlrd>=2.0.1
+# Reading contracts (crypto: many published PDFs are locked against editing with a blank password)
+pypdf[crypto]>=5
 pillow>=10
 numpy>=1.26
 pytest>=8

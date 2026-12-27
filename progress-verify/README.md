@@ -148,6 +148,7 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 
 ## Paperwork checks
 
+- **Contracts:** shows the money and time terms in a tender or agreement, each with its page and words.
 - **Bill and progress:** the contractor's bill against the contract, the BOQ, site
   measurements and inspection checks. Works out what can be certified.
 - **Quality:** test results against limits, and a defect register.
@@ -156,12 +157,45 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 - **Monitoring:** progress against the plan.
 
 1. To see it work, press **Load the made-up demo project**, then **Run the checks**.
-2. To check a contractor's bill, your purchases and invoices, or cube and steel test
-   results, from your own spreadsheets, make a **New project** and press the matching
-   link (each is below).
+2. To find the terms in a contract, or to check a contractor's bill, your purchases and
+   invoices, or cube and steel test results, from your own files, make a **New project**
+   and press the matching link (each is below).
 3. For everything else (defects, other tests, inspections, plan), download the **blank workbook**,
    fill in the sheets you need, upload it with the photos (a `.zip` is fine) and press
    **Run the checks**.
+
+## Find the key terms in a contract
+
+Add the tender or agreement, its schedules and the general conditions, as PDF or Word,
+then press **Find the key terms**. It looks for:
+
+- performance guarantee, security deposit (retention) and its limit
+- mobilisation advance and how it is taken back
+- delay damages and their limit, time allowed, deviation limit, price escalation
+- defects liability period, and the time for interim and final bills
+
+It also lists where disputes, extension of time, insurance, safety and other clauses
+are mentioned. Each figure comes with the page and the words around it. When the
+documents give different figures, all are shown. Nothing is used until you tick it and
+press **Use in the bill check**. There is an Excel sheet and a page to print.
+
+**It matches wording. It does not read a contract the way a lawyer does, and it can be
+wrong.** It can take a figure from the next clause, a worked example or a struck-out
+clause, and miss a term worded a new way. Check every figure against its words. Scans
+are not read. Word files have page numbers only roughly, if at all. It is made for
+Indian works tenders and agreements.
+
+### What this was tested on
+
+| Test | Result |
+| --- | --- |
+| 4 public documents used while building it (two institute tenders, CPWD General Conditions 2023, a blank World Bank template) | Corrected on these, so not a fair test |
+| First version, on 4 documents it had not seen (two tenders, a highway agreement, a bank's conditions) | A wrong figure in each of the four, and several terms missed. Corrected |
+| Next version, on 2 more it had not seen (a municipal tender and a bank's tender) | Of 19 terms to be found: 12 right, 2 right with a wrong figure beside them, 3 wrong, 2 missed. Corrected |
+| The version you have | Not yet tried on a document it has not seen |
+
+Expect some misses and wrong figures on your contracts. Reading took 3 to 11 seconds
+for 40 to 220 pages.
 
 ## Check a contractor's bill
 
@@ -177,12 +211,13 @@ line. "Someone must come here" is always judged more strictly than an alarm.
    engineer fill in the total done to date, and upload it. Unmeasured work is
    certified as nothing.
 4. **Terms.** Bill date, percentage above or below (percentage-rate contracts),
-   retention, GST, TDS, cess, advance, quantity allowed above BOQ.
+   retention, GST, TDS, cess, advance, quantity allowed above BOQ, completion date and
+   delay damages. Some can be filled from the contract (above).
 5. **Check.** You get the figures, a report, and a payment certificate in Excel whose
    sums are formulas. After approval, **Close this bill**: what was certified becomes
    "certified before", so the same work is not paid twice.
 
-PDFs and scans are not read. Ask for the spreadsheet the document was made from.
+BOQs and bills as PDFs or scans are not read. Ask for the spreadsheet they were made from.
 
 ### What this was tested on
 
@@ -364,8 +399,8 @@ picture, so captions can sway it.
   yours has been through it yet. Real BOQs and real purchase lines have (see above).
   Compare its first results with your own working.
 - Nothing is measured from photos. Quantities come from the measurement records.
-- It does not read PDFs or scans: it needs spreadsheets; laboratory reports on paper
-  are typed in.
+- Apart from contracts, it does not read PDFs, and it reads no scans: it needs
+  spreadsheets; laboratory reports on paper are typed in.
 - Photo dates and GPS can be edited.
 - Not computed: price escalation, new rates for quantity deviations, interest.
   Procurement amounts are before tax.

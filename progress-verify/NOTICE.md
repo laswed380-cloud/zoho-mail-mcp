@@ -16,6 +16,8 @@ shortened form of the post-processing code of PPE RF-DETR Small
 | Pillow | pictures | MIT-CMU |
 | openpyxl | Excel files | MIT |
 | xlrd | old-format `.xls` files | BSD (its own licence text comes with the package) |
+| pypdf | text of PDF contracts | BSD 3-Clause |
+| cryptography (installed with pypdf) | opens PDFs locked with a blank password | Apache 2.0 or BSD 3-Clause |
 
 The helmet and vest checker was trained by its authors on Construction Site Safety
 (CC BY 4.0), Hard Hat Workers (public domain), Open Images V7 (CC BY) and Wikimedia

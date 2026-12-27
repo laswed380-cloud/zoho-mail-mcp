@@ -33,16 +33,19 @@ def sources(folder: Path) -> Path:
     return path
 
 
+def clean_stem(stem: str) -> str:
+    """A file name that is safe on any computer."""
+    clean = "".join(c if c.isalnum() or c in " -_.()" else "_" for c in stem).strip(" .")[:80] or "file"
+    return "file_" + clean if clean.split(".")[0].upper() in RESERVED else clean
+
+
 def keep(folder: Path, kind: str, name: str, data: bytes) -> str:
     """Store an uploaded file as it came; returns the name it was stored under."""
     name = name.replace("\\", "/").rsplit("/", 1)[-1]
     stem, suffix = Path(name).stem, Path(name).suffix.casefold()
     if suffix not in sheets.SPREADSHEETS:
         raise InputError(f"{name}: give an Excel or CSV file. A PDF or photograph cannot be read: ask for the spreadsheet")
-    clean = "".join(c if c.isalnum() or c in " -_.()" else "_" for c in stem).strip(" .")[:80] or "file"
-    if clean.split(".")[0].upper() in RESERVED:
-        clean = "file_" + clean
-    stored = f"{kind}-{clean}{suffix}"
+    stored = f"{kind}-{clean_stem(stem)}{suffix}"
     (sources(folder) / stored).write_bytes(data)
     return stored
 
@@ -192,6 +195,8 @@ def terms(folder: Path) -> dict:
         "advance_paid": contract.get("advance_paid", ""), "advance_recovery_pct": contract.get("advance_recovery_pct", ""),
         "variation_tolerance_pct": contract.get("variation_tolerance_pct", ""), "tax_pct": contract.get("tax_pct", ""),
         "tender_pct": tender.lstrip("+-"), "tender_side": "below" if below else "above",
+        "completion_date": contract.get("completion_date", ""), "ld_pct_per_week": contract.get("ld_pct_per_week", ""),
+        "ld_cap_pct": contract.get("ld_cap_pct", ""),
         **{name: deductions.get(name, "") for name in DEDUCTIONS},
         "bill_no": bill.get("bill_no", ""), "period_to": bill.get("period_to", ""),
     }
@@ -201,26 +206,56 @@ def _plain_json(value):
     return float(value) if isinstance(value, Decimal) else str(value)
 
 
-def save_terms(folder: Path, fields: dict[str, str]) -> str:
-    files = Folder(folder)
-    for table in ("contract", "bill"):
+PERCENTS = ("retention_pct", "retention_cap_pct", "advance_recovery_pct", "variation_tolerance_pct", "tax_pct", "ld_pct_per_week", "ld_cap_pct")
+
+
+def _terms_are_ours(folder: Path, *tables: str) -> None:
+    """Terms kept in a spreadsheet are changed there, not behind its back."""
+    for table in tables:
         _not_in_a_workbook(folder, table)
         if any((Path(folder) / f"{table}{ext}").exists() for ext in (".xlsx", ".csv")):
             raise InputError(f"This project has a {table} spreadsheet. Change the terms there, or remove it first")
+
+
+def _write_terms(folder: Path, contract: dict) -> None:
+    loaders.load_contract(json.loads(json.dumps(contract, default=_plain_json), parse_float=Decimal), "Contract terms")
+    (Path(folder) / "contract.json").write_text(json.dumps(contract, indent=2, default=_plain_json), encoding="utf-8")
+
+
+def set_terms(folder: Path, values: dict[str, str]) -> None:
+    """Change the given percentages and leave every other term as it is."""
+    _terms_are_ours(folder, "contract")
+    contract = Folder(folder).json("contract.json") or {}
+    for name, value in values.items():
+        if name not in PERCENTS:
+            raise InputError(f"Unknown term: {name}")
+        value = str(value).strip().rstrip("%").replace(",", "").strip()
+        if not value:
+            raise InputError("A ticked figure is empty")
+        contract[name] = value
+    _write_terms(folder, contract)
+
+
+def save_terms(folder: Path, fields: dict[str, str]) -> str:
+    files = Folder(folder)
+    _terms_are_ours(folder, "contract", "bill")
     contract = files.json("contract.json") or {}
     bill = files.json("bill.json") or {}
     given = {name: str(fields.get(name, "")).strip().rstrip("%").replace(",", "").strip() for name in (
-        "retention_pct", "retention_cap_pct", "advance_paid", "advance_recovery_pct", "variation_tolerance_pct", "tax_pct",
-        "tender_pct", *DEDUCTIONS)}
+        *PERCENTS, "advance_paid", "tender_pct", *DEDUCTIONS)}
     for name in ("title", "contract_no"):
         value = fields.get(name, "").strip()
         contract.pop(name, None)
         if value:
             contract[name] = value[:200]
-    for name in ("retention_pct", "retention_cap_pct", "advance_paid", "advance_recovery_pct", "variation_tolerance_pct", "tax_pct"):
+    for name in (*PERCENTS, "advance_paid"):
         contract.pop(name, None)
         if given[name]:
             contract[name] = given[name]
+    if "completion_date" in fields:  # a screen opened before this field existed leaves it alone
+        contract.pop("completion_date", None)
+        if fields["completion_date"].strip():
+            contract["completion_date"] = loaders.to_date(fields["completion_date"].strip(), "Completion date").isoformat()
     contract.pop("tender_pct", None)
     if given["tender_pct"]:
         number = loaders.to_decimal(given["tender_pct"], "Tender percentage")
@@ -238,8 +273,8 @@ def save_terms(folder: Path, fields: dict[str, str]) -> str:
     bill.pop("bill_no", None)
     if fields.get("bill_no", "").strip():
         bill["bill_no"] = fields["bill_no"].strip()[:40]
-    for name, data in (("contract.json", contract), ("bill.json", bill)):
-        (Path(folder) / name).write_text(json.dumps(data, indent=2, default=_plain_json), encoding="utf-8")
+    _write_terms(folder, contract)
+    (Path(folder) / "bill.json").write_text(json.dumps(bill, indent=2, default=_plain_json), encoding="utf-8")
     return "Terms saved."
 
 

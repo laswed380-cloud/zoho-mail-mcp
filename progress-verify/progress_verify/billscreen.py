@@ -113,6 +113,8 @@ def bill_page(app, name: str) -> str:
                           + field("GST % to add", "tax_pct") + field("TDS %", "TDS") + field("Labour cess %", "Labour cess")
                           + "<br>" + field("Advance paid (amount)", "advance_paid") + field("Advance recovery %", "advance_recovery_pct")
                           + field("Quantity allowed above BOQ %", "variation_tolerance_pct")
+                          + "<br>" + field("Completion date", "completion_date", kind="date")
+                          + field("Delay damages % per week", "ld_pct_per_week") + field("Delay damages limit %", "ld_cap_pct")
                           + "<br><button>Save terms</button>")
 
     out = [STYLE, f'<p><a href="/project?name={quoted}">← {e(name)}</a></p><h1>Check a contractor\'s bill</h1>',
@@ -131,7 +133,9 @@ def bill_page(app, name: str) -> str:
                    "total done to date against each item they measured.</p>")
     out += [_upload(app, name, "measurements", "Upload the filled sheet"),
             "<p class='note'>Only measured work is certified. An item with no measurement is certified as nothing.</p>",
-            "<h2>4. Terms and the bill's date</h2>", terms_status, terms_form,
+            "<h2>4. Terms and the bill's date</h2>",
+            f"<p class='note'>Have the tender or agreement as a PDF or Word file? <a href='/contract?name={quoted}'>Read these terms from it</a>.</p>",
+            terms_status, terms_form,
             "<h2>5. Check</h2>", app.form("/bill/check", hidden + "<button>Check the bill</button>"), _results(app, name)]
     return "".join(out)
 
