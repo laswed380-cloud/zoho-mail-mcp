@@ -1,6 +1,8 @@
 @echo off
 rem Site checks: double-click to start. The first time, and after an update, it sets itself up (needs the internet).
 setlocal
+set "AGAIN="
+set /a TRIES=0
 cd /d "%~dp0"
 set "VPY=.venv\Scripts\python.exe"
 "%VPY%" -c "import pip" >nul 2>&1
@@ -27,9 +29,23 @@ if errorlevel 1 echo The camera rules are not ready yet. The screen still opens,
 copy /y requirements.txt ".venv\installed.txt" >nul
 
 :run
-"%VPY%" -m progress_verify serve %*
-if errorlevel 1 pause
-exit /b
+"%VPY%" -m progress_verify serve %* %AGAIN%
+set "CODE=%errorlevel%"
+if "%CODE%"=="0" exit /b
+rem 2 means it could not start at all (the port is taken): starting again would not help.
+if not "%CODE%"=="2" goto restart
+pause
+exit /b 2
+
+:restart
+rem It crashed or was ended: the cameras must not stay unwatched.
+set /a TRIES+=1
+set "WAIT=11"
+if %TRIES% gtr 5 set "WAIT=61"
+echo Site checks stopped unexpectedly (code %CODE%). Starting it again shortly; close this window to stop.
+ping -n %WAIT% 127.0.0.1 >nul
+set "AGAIN=--no-browser"
+goto run
 
 :nopython
 echo Python 3.10 or newer is needed. Get it from https://www.python.org/downloads/

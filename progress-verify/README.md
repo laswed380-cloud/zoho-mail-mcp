@@ -104,7 +104,8 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
 
 - Keep the computer on and plugged in. It asks Windows not to go to sleep while
   cameras are being watched; closing a laptop lid may still put it to sleep.
-- It watches only while the program is running.
+- It watches only while the program is running. If the program crashes or is ended,
+  `Start.bat` starts it again; closing its window stops it for good.
 - If something stops the rules being checked (no detector, a full disk), the camera's
   page says so and your phone is told, at most once an hour.
 - The **daily summary** on your phone lists the alerts, the rounds done, and how long
@@ -150,8 +151,11 @@ line. "Someone must come here" is always judged more strictly than an alarm.
   need: India's data protection law covers them. Alerts and pictures are deleted
   after 30 days unless you change that.
 - Camera addresses, the Telegram key and the email app password are kept in plain
-  files in the data folder. The screen has no sign-in: anyone using that computer can
-  use it.
+  files in the data folder. You can set a password for the screen (**Password, backup
+  and privacy** on the home page). It does not lock the files themselves.
+- **Download a backup** on the same page puts projects, cameras, settings and alert
+  history in one file. To restore, close the program, unzip it into the data folder
+  and start again. It holds your passwords, so keep it safe.
 - With phone alerts on, the alert text and picture go through Telegram or your mail
   service.
 - [NOTICE.md](NOTICE.md) lists the licences of the parts it uses.
@@ -414,7 +418,8 @@ picture, so captions can sway it.
 - Photo dates and GPS can be edited.
 - Not computed: price escalation, new rates for quantity deviations, interest.
   Procurement amounts are before tax.
-- No sign-in or approval steps: whoever can use the computer can change the files.
+- One screen password at most, no separate users and no approval steps: whoever can
+  use the computer can change the files.
 
 ## Tests
 

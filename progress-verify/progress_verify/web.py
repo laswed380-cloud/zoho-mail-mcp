@@ -20,7 +20,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import billscreen, buyscreen, contractscreen, labscreen
+from . import __version__, billscreen, buyscreen, contractscreen, labscreen, product
 from .cameras import screen
 from .cameras.engine import Monitor
 from .document import page
@@ -132,6 +132,7 @@ class App:
         self.projects = self.data / "projects"
         self.projects.mkdir(parents=True, exist_ok=True)
         self.monitor = Monitor(self.data)
+        self.gate = product.Gate(self.data)
         self.token = secrets.token_urlsafe(32)
 
     def project(self, name: str) -> Path:
@@ -162,6 +163,7 @@ class App:
             + self.form("/project/new", '<input name="name" placeholder="Project name" required maxlength="60"> <button>New project</button>')
             + demo
             + '<p><a href="/template">Download the blank workbook</a>: fill in the sheets you need and upload it to a project.</p>'
+            + f"<hr><p><a href='/about'>Password, backup and privacy</a> <span class='note'>Version {__version__}</span></p>"
         )
 
     def project_page(self, name: str) -> str:
@@ -267,6 +269,8 @@ def back(path: str, fields: dict) -> str:
         return buyscreen.fallback(path, fields)
     if path.startswith("/contract/"):
         return contractscreen.fallback(path, fields)
+    if path.startswith("/about/"):
+        return "/about"
     if path.startswith("/lab/"):
         return labscreen.fallback(path, fields)
     return "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
@@ -298,6 +302,14 @@ def handler(app: App, port: int):
             self.end_headers()
             self.wfile.write(body)
 
+        def move(self, location: str, message: str = "", session: str | None = None):
+            if message:
+                location += ("&" if "?" in location else "?") + urllib.parse.urlencode({"msg": message[:1500]})
+            extra = {"Location": location}
+            if session is not None:
+                extra["Set-Cookie"] = f"{product.COOKIE}={session}; Path=/; HttpOnly; SameSite=Strict"
+            self.reply(303, b"", extra=extra)
+
         def show(self, body: str, message: str = "", status: int = 200, script: bool = False):
             note = f"<p class='msg'>{e(message)}</p>" if message else ""
             extra = '<script src="/static/draw.js"></script>' if script else ""
@@ -309,6 +321,14 @@ def handler(app: App, port: int):
             url = urllib.parse.urlsplit(self.path)
             query = dict(urllib.parse.parse_qsl(url.query))
             try:
+                if url.path == "/login":
+                    if app.gate.open_to(self.headers.get("Cookie")):
+                        return self.move("/")
+                    return self.show(product.login_page(app), query.get("msg", ""))
+                if not app.gate.open_to(self.headers.get("Cookie")) and not url.path.startswith("/static/"):
+                    return self.move("/login")
+                if url.path == "/about":
+                    return self.show(product.about_page(app), query.get("msg", ""))
                 if url.path == "/":
                     return self.show(app.home(), query.get("msg", ""))
                 if url.path == "/project":
@@ -366,18 +386,35 @@ def handler(app: App, port: int):
             if not secrets.compare_digest(fields.get("token", "").encode(), app.token.encode()):
                 return self.show("<p><a href='/'>Home</a></p>", "This page is out of date (the program was restarted). Go back to Home and try again.", 403)
             path = urllib.parse.urlsplit(self.path).path
+            cookies = self.headers.get("Cookie")
             try:
+                if path == "/login":
+                    return self.move("/", session=app.gate.enter(fields.get("password", "")))
+                if not app.gate.open_to(cookies):
+                    return self.move("/login", "Give the password first. Nothing was changed.")
+                if path == "/logout":
+                    app.gate.leave(cookies)
+                    return self.move("/login", session="")
+                if path == "/about/password":
+                    said = app.gate.change(fields.get("old", ""), fields.get("new", ""), fields.get("again", ""))
+                    session = app.gate.enter(fields.get("new", "")) if app.gate.locked() else ""
+                    return self.move("/about", said, session)
+                if path == "/about/backup":
+                    made = product.backup(app.data)
+                    try:
+                        return self.reply(200, made.read_bytes(), "application/zip",
+                                          {"Content-Disposition": f'attachment; filename="{product.backup_name()}"'})
+                    finally:
+                        made.unlink(missing_ok=True)
                 target, message = app.act(path, fields, files)
             except InputError as exc:
-                target, message = back(path, fields), str(exc)
+                target, message = "/login" if path == "/login" else back(path, fields), str(exc)
             except PermissionError as exc:
                 target = back(path, fields)
                 message = f"{Path(exc.filename or 'A file').name} could not be written or read. If it is open in Excel, close it and try again."
             except Exception as exc:  # show it rather than drop the connection
                 target, message = "/", f"That did not work: {type(exc).__name__}: {exc}"
-            if message:
-                target += ("&" if "?" in target else "?") + urllib.parse.urlencode({"msg": message[:1500]})
-            self.reply(303, b"", extra={"Location": target})
+            self.move(target, message)
 
     return Handler
 

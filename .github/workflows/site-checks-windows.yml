@@ -53,10 +53,14 @@ jobs:
                   time.sleep(3)
               return False
 
-          def stop_program():
+          def end(where):
               subprocess.run(["powershell", "-NoProfile", "-Command",
-                              "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*progress_verify serve*' }"
+                              f"Get-CimInstance Win32_Process | Where-Object {{ {where} }}"
                               " | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"])
+
+          def stop_program():
+              end("$_.Name -eq 'cmd.exe' -and $_.CommandLine -like '*Start.bat*'")  # first, or it starts it again
+              end("$_.CommandLine -like '*progress_verify serve*'")
 
           def fail(what, text=""):
               text = text or (log.read_text(errors="replace") if log.exists() else "")
@@ -84,6 +88,13 @@ jobs:
           print(second.stdout, second.stderr)
           if second.returncode or "already running" not in second.stdout:
               fail("A second start did not only report that it is running", second.stdout + second.stderr)
+
+          end("$_.CommandLine -like '*progress_verify serve*'")  # as if the program had crashed
+          time.sleep(3)
+          if not up(8799, 3, first):
+              fail("Start.bat did not start the program again after it was ended")
+          if "Starting it again" not in log.read_text(errors="replace"):
+              fail("The restart was not reported")
           stop_program()
 
           subprocess.run(batch(work / "Start with Windows.bat"), stdin=subprocess.DEVNULL, timeout=60)
@@ -97,7 +108,7 @@ jobs:
           subprocess.run(batch(work / "Start with Windows.bat"), stdin=subprocess.DEVNULL, timeout=60)
           if link.exists():
               fail("The start-up entry was not removed", "still there")
-          print("Setup, second start and start at sign-in all worked.")
+          print("Setup, second start, restart after a crash and start at sign-in all worked.")
 
       - name: Tests and a run of the detector
         shell: python
