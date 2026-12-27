@@ -28,6 +28,7 @@ Anywhere else:
 ```bash
 pip install -r requirements.txt
 python -m progress_verify setup   # downloads the person detector, once
+# add --helmets to fetch the helmet and vest checker now, instead of when a rule first needs it
 python -m progress_verify serve
 ```
 
@@ -70,6 +71,7 @@ webcam number, a video file or a folder of pictures also work.
 | Someone must come here | nobody is seen within the set hours, or for so many minutes | feeding round, watchman round, counter left empty |
 | Not more than so many people | more people are in the area | a room or pit with a limit |
 | Something must keep moving | nothing moves in the area for so many minutes | anti-smog gun, conveyor |
+| Helmet and vest must be worn | someone in the area is without a safety helmet, a high-visibility vest, or either, as you choose | building site, work zone |
 | How much of the area something fills | more, or less, than a set share | birds piling in a corner, dust net taken down, open feed tray empty |
 
 Every camera is also checked for being off, stuck, black, blurred or moved.
@@ -82,6 +84,11 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
   open tray or trough. It cannot see inside a closed feeder.
 - "Something must keep moving" has not been tried on a real machine: switch yours off
   once and see that the alert comes. A fast fan can look the same in every picture.
+- The helmet and vest check needs people seen reasonably close: at least about a sixth
+  of the picture's height. It alerts when two of three checks, about five seconds apart,
+  find someone without. The first time, it downloads its checker (209 MB).
+  It misses some bare heads, and a cap or hood can fool it: it helps a supervisor, it
+  is not a safety system.
 - Night rules need cameras with night vision. A black picture is reported as a fault
   and not judged.
 - Teaching goes by colour and texture. A night-vision picture has no colour, so check
@@ -107,10 +114,11 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
 | 21 real chicken-shed CCTV clips, 16 minutes, no people in them | No false camera-fault alarms. Stricter setting: no false "person" alert. Normal setting: false alerts on 5 clips, hens taken for people |
 | The same shed, birds taught by clicking | Sensible in even light. In hard sun, shadows are counted as birds and the figure reads high |
 | Live stream from a stand-in RTSP camera | Alert 13 seconds after start; "no picture" 60 seconds after it stopped; "back" 12 seconds after it returned |
+| Helmets and vests, on 252 photographs the checker had not been trained on (people at work and elsewhere; photographs, not CCTV) | Bare heads flagged: 91%, and 84% with people shrunk to a sixth of the picture's height. Helmet wearers wrongly flagged: 2%. Missing vests flagged: 87% (74% shrunk). Vest wearers wrongly flagged: 4% or less |
 | Browser screen | Every step above done in a real browser |
 | Windows (GitHub's Windows Server, not Windows 10) | Setup with `Start.bat`, a second start, start at sign-in and the automatic tests all worked |
 
-**Not tested:** your cameras; night-vision footage; building-site footage; a dust net,
+**Not tested:** your cameras; helmets and vests on real CCTV; night-vision footage; building-site footage; a dust net,
 feed level or a machine that stopped; real Telegram or email accounts; a camera on a
 Windows computer.
 
@@ -123,7 +131,7 @@ line. "Someone must come here" is always judged more strictly than an alarm.
   has not moved" flagged feeders and walls, so it was taken out.
 - Recognise shoplifting or the act of stealing. It can only say someone is where or
   when nobody should be.
-- Know who a person is, or check helmets and vests.
+- Know who a person is, or check gloves, boots, goggles or harnesses.
 - Measure building progress from a camera, or read dust sensors.
 
 ## Privacy and safety

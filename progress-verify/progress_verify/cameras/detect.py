@@ -39,32 +39,39 @@ def not_loaded(package: str, exc: ImportError) -> str:
     return f"{package} could not be loaded ({exc}). Try: pip install {package}"
 
 
-def file_ok(path: Path) -> bool:
-    if not path.is_file() or path.stat().st_size != MODEL_BYTES:
+def file_ok(path: Path, size: int = MODEL_BYTES, sha256: str = MODEL_SHA256) -> bool:
+    if not path.is_file() or path.stat().st_size != size:
         return False
-    return hashlib.sha256(path.read_bytes()).hexdigest() == MODEL_SHA256
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest() == sha256
 
 
-def fetch_model(folder: Path, say=print) -> Path:
-    """Download the model once. A file that is not exactly the expected one is thrown away."""
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / MODEL_NAME
-    if file_ok(path):
+def fetch_file(path: Path, url: str, size: int, sha256: str, what: str, say=print) -> Path:
+    """Download a file once. A file that is not exactly the expected one is thrown away."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if file_ok(path, size, sha256):
         return path
-    part = folder / (MODEL_NAME + ".part")
-    say("Downloading the person detector (15 MB, once)...")
+    part = path.with_name(path.name + ".part")
+    say(f"Downloading the {what} ({size / 1e6:.0f} MB, once)...")
     try:
-        with urllib.request.urlopen(MODEL_URL, timeout=60) as response, part.open("wb") as out:
-            while (chunk := response.read(1 << 20)) and out.tell() <= MODEL_BYTES:
+        with urllib.request.urlopen(url, timeout=60) as response, part.open("wb") as out:
+            while (chunk := response.read(1 << 20)) and out.tell() <= size:
                 out.write(chunk)
     except OSError as exc:
         part.unlink(missing_ok=True)
-        raise ValueError(f"The person detector could not be downloaded ({exc}). Check the internet connection.") from exc
-    if not file_ok(part):
+        raise ValueError(f"The {what} could not be downloaded ({exc}). Check the internet connection.") from exc
+    if not file_ok(part, size, sha256):
         part.unlink(missing_ok=True)
-        raise ValueError("The downloaded person detector is not the expected file, so it was not used.")
+        raise ValueError(f"The downloaded {what} is not the expected file, so it was not used.")
     os.replace(part, path)
     return path
+
+
+def fetch_model(folder: Path, say=print) -> Path:
+    return fetch_file(folder / MODEL_NAME, MODEL_URL, MODEL_BYTES, MODEL_SHA256, "person detector", say)
 
 
 def overlap(a: tuple, b: tuple) -> float:

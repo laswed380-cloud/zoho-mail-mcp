@@ -110,8 +110,12 @@ jobs:
           check = ("from pathlib import Path; from PIL import Image; from progress_verify.cameras import detect, engine; "
                    "d = detect.Detector(detect.fetch_model(Path.home() / 'progress-verify-data' / 'models')); "
                    "print(d(Image.new('RGB', (640, 360), (90, 120, 90)))); engine.keep_awake(True); engine.keep_awake(False)")
+          helmets = ("from pathlib import Path; from PIL import Image; from progress_verify.cameras import ppe; "
+                     "folder = Path.home() / 'progress-verify-data' / 'models'; ppe.fetch(folder); "
+                     "print(ppe.Checker(folder)(Image.new('RGB', (640, 360), (90, 120, 90))))")
           failed = False
-          for what, command in (("Tests", [python, "-m", "pytest", "-q"]), ("Detector", [python, "-c", check])):
+          for what, command in (("Tests", [python, "-m", "pytest", "-q"]), ("Detector", [python, "-c", check]),
+                                ("Helmet checker", [python, "-c", helmets])):
               done = subprocess.run(command, cwd=work, capture_output=True, text=True, errors="replace", timeout=900)
               text = done.stdout + done.stderr
               print(text)

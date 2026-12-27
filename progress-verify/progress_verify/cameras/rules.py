@@ -20,6 +20,8 @@ from .teach import Model, cv
 SURENESS = {"low": 0.65, "normal": 0.5, "high": 0.35}
 SURE = 0.8  # one look is enough for a person or vehicle this clear
 SEEN = {"person": ("a person", "people"), "vehicle": ("a vehicle", "vehicles"), "animal": ("an animal", "animals")}
+WEAR = {"both": ("helmet", "vest"), "helmet": ("helmet",), "vest": ("vest",)}
+CHECK_EVERY = 5.0  # seconds between checks of what people wear: it takes more work than finding them
 # type -> (name on the screen, what it needs before it can run)
 TYPES = {
     "seen": ("Nobody should be here", ""),
@@ -27,6 +29,7 @@ TYPES = {
     "crowd": ("Not more than so many people", ""),
     "idle": ("Something must keep moving here", "area"),
     "cover": ("How much of the area something fills", "area teach"),
+    "ppe": ("Helmet and vest must be worn", ""),
 }
 
 
@@ -37,6 +40,8 @@ class Look:
     found: list[Found] | None = None  # None when the person detector did not run
     lesson: Callable[[str], Model | None] = lambda thing: None
     seconds: float = 2.0  # how much watching this look stands for
+    # What the given people wear (ppe.Worker), or None while the checker is not ready.
+    wearing: Callable[[list[Found]], list | None] = lambda people: None
 
 
 @dataclass
@@ -340,7 +345,41 @@ class Cover(Rule):
         return [Event("alert", f"{self.label}: {self.thing} fills {self.share:.0f}% of the area ({limit})", mask=found & area)]
 
 
-KINDS = {"seen": Seen, "visit": Visit, "crowd": Crowd, "idle": Idle, "cover": Cover}
+class Ppe(Rule):
+    """People in the area must wear a safety helmet, a high-visibility vest, or both."""
+
+    looks_for_people = True
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.items = WEAR[spec.get("wear") or "both"]
+        self.latch = Latch(gap=600)
+        self.checked: datetime | None = None
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.latch.reset()
+            return []
+        if look.found is None or (self.checked and 0 <= (look.now - self.checked).total_seconds() < CHECK_EVERY):
+            return []
+        # A low bar for "someone is here": the checker looks again, closely.
+        there = [f for f in look.found if f.kind == "person" and f.score >= 0.35 and standing_in(f.box, self.area)]
+        workers = look.wearing(there) if there else []
+        if workers is None:
+            return []
+        self.checked = look.now
+        here = [w for w in workers if standing_in(w.box, self.area)]
+        short = {item: sum(getattr(w, item) == "off" for w in here) for item in self.items}
+        bad = [Found("ppe", " and ".join(f"no {item}" for item in self.items if getattr(w, item) == "off"), w.score, w.box)
+               for w in here if any(getattr(w, item) == "off" for item in self.items)]
+        self.state = f"{len(here)} in view, {len(bad)} not wearing what they should" if here else "nobody here now"
+        if not self.latch.update(look.now, bool(bad)):
+            return []
+        said = [f"{count} {'person' if count == 1 else 'people'} without a {item}" for item, count in short.items() if count]
+        return [Event("alert", f"{self.label}: {', '.join(said)}", bad)]
+
+
+KINDS = {"seen": Seen, "visit": Visit, "crowd": Crowd, "idle": Idle, "cover": Cover, "ppe": Ppe}
 
 
 def make(spec: dict, every: float) -> Rule:

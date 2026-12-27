@@ -19,7 +19,7 @@ from ..loaders import InputError
 from ..names import valid_title
 from ..watch import _safe_cell, open_source
 from . import notify, rules
-from .engine import draw
+from .engine import PPE_WAIT, draw
 from .presets import PRESETS
 from .store import WHEN
 from .teach import cv
@@ -34,7 +34,7 @@ STYLE = """<style>
 </style>"""
 # The boxes on the form that belong to each kind of rule
 BOXES = {"seen": ("what", "sureness"), "visit": ("sureness", "minutes"), "crowd": ("sureness", "limit", "minutes"),
-         "idle": ("minutes",), "cover": ("thing", "mode", "percent", "minutes")}
+         "idle": ("minutes",), "cover": ("thing", "mode", "percent", "minutes"), "ppe": ("wear",)}
 
 
 def e(value) -> str:
@@ -84,6 +84,9 @@ def rule_fields(spec: dict, new: bool) -> str:
     if shows("seen"):
         out.append(field("What should not be here", options("what", [("person", "A person"), ("vehicle", "A vehicle"), ("animal", "An animal")],
                                                            spec.get("what", "person")), only("seen")))
+    if shows("ppe"):
+        out.append(field("What everyone there must wear", options("wear", [("both", "Helmet and vest"), ("helmet", "Helmet"),
+                                                                          ("vest", "High-visibility vest")], spec.get("wear", "both")), only("ppe")))
     if shows("seen", "visit", "crowd"):
         out.append(field("How easily it is recognised", options("sureness", [("normal", "Normal"), ("high", "Catch more (more false sightings)"),
                                                                ("low", "Stricter (may miss some)")], spec.get("sureness", "normal")), only("seen visit crowd")))
@@ -107,7 +110,7 @@ def rule_values(fields: dict, kind: str) -> dict:
     if kind not in BOXES:
         raise InputError("Choose a kind of rule")
     spec = {"type": kind}
-    for key in ("label", "hours", "days", "what", "sureness", "thing", "mode"):
+    for key in ("label", "hours", "days", "what", "sureness", "thing", "mode", "wear"):
         if key in ("label", "hours", "days") + BOXES[kind] and fields.get(key, "").strip():
             spec[key] = fields[key].strip()[:60]
     if "thing" in BOXES[kind]:
@@ -194,6 +197,8 @@ def camera_page(app, name: str) -> str:
             links.append(f'<a href="/teach?name={q(name)}&amp;thing={q(rule.get("thing", ""))}">teach "{e(rule.get("thing", ""))}"</a>')
         state = live[rule["id"]].state if rule["id"] in live else ""
         status = f"<span class='todo'>Not running: {e(missing)}</span>" if missing else f"<span class='ok'>Ready</span> {e(state)}"
+        if rule["type"] == "ppe" and monitor.ppe() is None:  # also starts getting it
+            status = f"<span class='todo'>Not running yet: {e(monitor.ppe_error or PPE_WAIT)}</span>"
         out.append(f"<div class='rule'><strong>{e(checker.label)}</strong><br><span class='note'>{e(what)} · {e(rule.get('hours') or 'all day')}"
                    f" · {e(rule.get('days') or 'all days')}</span><br>{status}<br>{' · '.join(links)} "
                    + app.form("/rule/delete", hidden + f'<input type="hidden" name="rule" value="{rule["id"]}"><button>Remove</button>', inline=True)

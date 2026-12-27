@@ -14,9 +14,10 @@ from PIL import Image, ImageDraw
 
 pytest.importorskip("cv2")
 
-from progress_verify.cameras import detect, notify, rules
+from progress_verify.cameras import detect, notify, ppe, rules
 from progress_verify.cameras.detect import Found
 from progress_verify.cameras.engine import Monitor, Runner
+from progress_verify.cameras.ppe import Worker
 from progress_verify.cameras.store import Store
 
 NOON = datetime(2026, 12, 28, 12, 0)
@@ -44,9 +45,20 @@ class Eyes:
         return list(self.sees) if self.there else []
 
 
+class Dresser:
+    """Stands in for the helmet and vest checker: says what `wears` says about each person."""
+
+    def __init__(self, helmet="on", vest="on"):
+        self.wears, self.calls = (helmet, vest), 0
+
+    def __call__(self, image, around=None):
+        self.calls += 1
+        return [Worker(box, 0.9, *self.wears) for box in around or []]
+
+
 @pytest.fixture
 def monitor(tmp_path):
-    one = Monitor(tmp_path / "data", make_detector=Eyes)
+    one = Monitor(tmp_path / "data", make_detector=Eyes, make_ppe=Dresser)
     yield one
     one.close()
 
@@ -415,6 +427,121 @@ def test_a_wrong_download_is_thrown_away(inbox, monkeypatch, tmp_path):
     server.server_close()
 
 
+# Helmets and vests -------------------------------------------------------------
+
+
+def wearing_rule(monitor, wear="both", **spec):
+    camera(monitor)
+    monitor.add_rule("gate", {"type": "ppe", "label": "Site gear", "wear": wear, **spec})
+    monitor.make_ppe()  # the fake needs no download
+    monitor.ppe()
+    monitor.ppe_thread.join(5)
+    return Runner(monitor, "gate", monitor.cameras()["gate"])
+
+
+def test_a_bare_head_is_reported_once_it_is_seen_twice(monitor):
+    monitor.make_ppe = lambda: Dresser(helmet="off")
+    runner = wearing_rule(monitor)
+    watch(runner, NOON, 2)  # one check so far: one look is never enough
+    assert not kinds(monitor)
+    watch(runner, NOON + timedelta(seconds=4), 20)
+    assert kinds(monitor) == [("Site gear", "alert", "Site gear: 1 person without a helmet")]
+    assert monitor.ppe().calls <= 9  # checked about every five seconds, not at every look
+    event = monitor.store.events()[0]
+    assert event["boxes"] and '"ppe"' in event["boxes"]
+
+
+def test_only_what_must_be_worn_is_checked(monitor):
+    monitor.make_ppe = lambda: Dresser(helmet="on", vest="off")
+    runner = wearing_rule(monitor, wear="helmet")
+    watch(runner, NOON, 30)
+    assert not kinds(monitor)
+    monitor.change_rule("gate", "r1", {"wear": "both"})
+    watch(runner, NOON + timedelta(minutes=2), 30)
+    assert kinds(monitor) == [("Site gear", "alert", "Site gear: 1 person without a vest")]
+
+
+def test_unsure_is_not_reported_and_nobody_needs_no_check(monitor):
+    monitor.make_ppe = lambda: Dresser(helmet="unknown", vest="unknown")
+    runner = wearing_rule(monitor)
+    watch(runner, NOON, 30)
+    assert not kinds(monitor)
+    monitor.detector().there = False
+    calls = monitor.ppe().calls
+    watch(runner, NOON + timedelta(minutes=2), 30)
+    assert monitor.ppe().calls == calls
+
+
+def test_a_person_outside_the_area_is_not_checked(monitor):
+    monitor.make_ppe = lambda: Dresser(helmet="off")
+    runner = wearing_rule(monitor, area=[[0, 0], [0.2, 0], [0.2, 1], [0, 1]])
+    watch(runner, NOON, 30)
+    assert not kinds(monitor) and monitor.ppe().calls == 0
+
+
+def test_an_ignored_helmet_alarm_does_not_hide_the_person_from_other_rules(monitor):
+    monitor.make_ppe = lambda: Dresser(helmet="off")
+    runner = wearing_rule(monitor)
+    watch(runner, NOON, 30)
+    monitor.ignore(monitor.store.events()[0]["id"])
+    monitor.add_rule("gate", {"type": "seen", "label": "Intruder"})
+    watch(runner, NOON + timedelta(minutes=20), 30)
+    assert [rule for rule, _, _ in kinds(monitor)] == ["Site gear", "Intruder"]
+
+
+def test_the_checker_is_fetched_beside_the_camera_and_a_failure_is_told(tmp_path, monkeypatch):
+    def broken():
+        raise ValueError("The helmet and vest checker could not be downloaded")
+
+    monitor = Monitor(tmp_path, make_detector=Eyes, make_ppe=broken)
+    sent = []
+    monkeypatch.setattr(monitor.sender, "send", lambda number, name, text, picture: sent.append(text))
+    camera(monitor)
+    monitor.add_rule("gate", {"type": "ppe", "label": "Site gear"})
+    runner = Runner(monitor, "gate", monitor.cameras()["gate"])
+    watch(runner, NOON, 1)
+    monitor.ppe_thread.join(5)
+    watch(runner, NOON + timedelta(seconds=2), 30)
+    assert "could not be downloaded" in runner.problem and runner.status == "watching"
+    assert sent == ["gate: not everything is being checked. The helmet and vest checker could not be downloaded"]
+    assert monitor.not_set_up("gate") == ["Site gear (the helmet and vest checker is not downloaded yet)"]
+    monitor.close()
+
+
+def test_the_checkers_answers_are_put_together_per_person():
+    rows = np.array([
+        [100, 50, 200, 400, 0.9, 0],  # a person, tall enough to judge
+        [130, 55, 170, 100, 0.8, 1],  # their head
+        [131, 56, 171, 101, 0.5, 1],  # the same head found twice
+        [110, 140, 190, 250, 0.7, 2],  # their vest
+        [400, 50, 500, 400, 0.6, 0],  # a second person with a head but no vest
+        [430, 55, 470, 100, 0.6, 1],
+        [600, 20, 604, 40, 0.9, 1],  # a head with nobody around it
+        [700, 300, 720, 340, 0.45, 0],  # someone too small to say a vest is missing
+        [705, 301, 712, 308, 0.4, 1],
+        [800, 50, 900, 400, 0.2, 0],  # too unsure to be a person
+    ], dtype=np.float32)
+    seen = []
+
+    def chance(boxes):
+        seen.extend(boxes)
+        return [0.9 if box[0] < 300 else 0.1 for box in boxes]
+
+    people = ppe.put_together(rows, chance)
+    assert [(helmet, vest) for _, _, helmet, vest in people] == [("on", "on"), ("off", "off"), ("off", "unknown")]
+    assert len(seen) == 4  # the doubled head is judged once
+
+
+def test_the_checker_looks_around_the_people_without_squeezing_them():
+    assert ppe.frame_around([], 1920, 1080) == (0, 0, 1920, 1080)
+    left, top, right, bottom = ppe.frame_around([(0.5, 0.1, 0.55, 0.9)], 1920, 1080)
+    assert left < 960 and right > 1056 and top <= 108 and bottom >= 972
+    assert 0.7 < (right - left) / (bottom - top) < 1.7
+    left, top, right, bottom = ppe.frame_around([(0.0, 0.0, 0.02, 0.05)], 640, 360)
+    assert 0 <= left < right <= 640 and 0 <= top < bottom <= 360
+    assert ppe.frame_around([(0.1, 0.4, 0.9, 0.5)], 1000, 1000) == (0, 150, 1000, 750)
+
+
 # The screen --------------------------------------------------------------------
 
 
@@ -425,6 +552,7 @@ def site(tmp_path):
 
     httpd, app = server(tmp_path / "data", 0)
     app.monitor.make_detector = Eyes
+    app.monitor.make_ppe = Dresser
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield Client(httpd.server_address[1], app.token), app
     app.monitor.close()
@@ -442,7 +570,7 @@ def test_setting_up_a_camera_from_the_screen(site, tmp_path):
     assert "must be from 0.5 to 60" in client.post("/camera/save", name="gate", source=str(snaps), every="0")[1]
     assert client.post("/camera/save", name="gate", source=str(snaps), preset="site")[1].startswith("/camera?name=gate")
     assert "already a camera" in client.post("/camera/save", name="gate", source="0")[1]
-    assert [r["id"] for r in app.monitor.cameras()["gate"]["rules"]] == ["r1", "r2", "r3", "r4", "r5"]
+    assert [r["id"] for r in app.monitor.cameras()["gate"]["rules"]] == ["r1", "r2", "r3", "r4", "r5", "r6"]
 
     assert "no picture yet" in client.get("/area?name=gate&rule=r1")[1].lower()
     assert client.post("/camera/snapshot", name="gate")[1] == "/camera?name=gate"

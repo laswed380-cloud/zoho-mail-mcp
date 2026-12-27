@@ -1,6 +1,7 @@
 """python -m progress_verify PROJECT_FOLDER   check the files in a folder
 python -m progress_verify serve            the screen in your browser: cameras, rules, alerts, projects
 python -m progress_verify setup            download the person detector the camera rules use
+python -m progress_verify setup --helmets  also download the helmet and vest checker now
 python -m progress_verify watch ADDRESS    only the camera-fault and movement watch, without rules
 python -m progress_verify templates FILE   write the blank project workbook"""
 
@@ -84,12 +85,17 @@ def _serve(argv: list[str]) -> int:
 def _setup(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="progress_verify setup", description="Get what the camera rules need, once.")
     parser.add_argument("--data", default="~/progress-verify-data", help="where projects are kept")
+    parser.add_argument("--helmets", action="store_true", help="also get the helmet and vest checker (a large download)")
     args = parser.parse_args(argv)
-    from .cameras import detect, teach
+    from .cameras import detect, ppe, teach
 
     try:
         teach.cv()
-        detect.Detector(detect.fetch_model(Path(args.data).expanduser() / "models"))  # downloads, checks and loads it
+        models = Path(args.data).expanduser() / "models"
+        detect.Detector(detect.fetch_model(models))  # downloads, checks and loads it
+        if args.helmets:
+            ppe.fetch(models)
+            ppe.Checker(models)
     except (ValueError, OSError) as exc:
         print(f"The camera rules are not ready: {exc}", file=sys.stderr)
         return 2

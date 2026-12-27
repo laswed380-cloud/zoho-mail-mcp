@@ -14,13 +14,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ..watch import Alert, Settings, Watcher, open_source, parse_hours, video_frames
-from . import detect, rules
+from . import detect, ppe, rules
 from .notify import Sender
 from .presets import PRESETS
 from .store import Store
 from .teach import Lessons, cv
 
 PICTURE_EVERY = 3  # seconds between saves of the latest picture
+PPE_WAIT = f"Getting the helmet and vest checker ready (a {ppe.MEGABYTES} MB download the first time)."
 COUNT_EVERY = 30  # seconds of watching gathered before writing it down
 
 
@@ -143,6 +144,11 @@ class Runner:
         ready = [r for r in self.rules if not r.missing(taught)]
         found = None
         self.problem = ""
+        if usable and any(isinstance(r, rules.Ppe) and r.active(now) for r in ready) and self.monitor.ppe() is None:
+            if self.monitor.ppe_error:
+                self.trouble(self.monitor.ppe_error)
+            else:
+                self.problem = PPE_WAIT
         if usable and any(r.looks_for_people and r.active(now) for r in ready):
             detector = self.monitor.detector()
             if detector is None:
@@ -150,7 +156,19 @@ class Runner:
             else:
                 found = [f for f in detector(image) if not any(f.kind == spot[4] and detect.overlap(f.box, spot[:4]) > 0.6
                                                                 for spot in self.ignored)]
-        seen = rules.Look(now, image if usable else None, found, self.lessons.model, seconds)
+        checked: dict = {}
+
+        def wearing(people: list) -> list | None:
+            checker = self.monitor.ppe()
+            if checker is None:
+                return None
+            around = tuple(f.box for f in people)
+            if around not in checked:  # two rules watching the same people share one check
+                checked[around] = [w for w in checker(image, list(around)) if not any(
+                    spot[4] == "ppe" and detect.overlap(w.box, spot[:4]) > 0.6 for spot in self.ignored)]
+            return checked[around]
+
+        seen = rules.Look(now, image if usable else None, found, self.lessons.model, seconds, wearing)
         for rule in ready:
             try:
                 events = rule.step(seen)
@@ -237,7 +255,7 @@ class Runner:
 class Monitor:
     """All the saved cameras, their rules and the threads watching them."""
 
-    def __init__(self, data: Path, make_detector: Callable | None = None):
+    def __init__(self, data: Path, make_detector: Callable | None = None, make_ppe: Callable | None = None):
         self.data = data
         self.folder = data / "cameras"
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -254,6 +272,12 @@ class Monitor:
         self.detector_error = ""
         self.detector_tried: float | None = None
         self.detector_lock = threading.Lock()
+        self.make_ppe = make_ppe or self._make_ppe
+        self._ppe = None
+        self.ppe_error = ""
+        self.ppe_tried: float | None = None
+        self.ppe_thread: threading.Thread | None = None
+        self.ppe_lock = threading.Lock()
         self.closing = threading.Event()
         self.purged: date | None = None
 
@@ -323,6 +347,8 @@ class Monitor:
             rule = rules.make(spec, 2)
             if missing := rule.missing(taught):
                 waiting.append(f"{rule.label} ({missing})")
+            elif isinstance(rule, rules.Ppe) and self._ppe is None and not ppe.files_there(self.data / "models"):
+                waiting.append(f"{rule.label} (the helmet and vest checker is not downloaded yet)")
         return waiting
 
     def add_rule(self, name: str, spec: dict) -> str:
@@ -403,6 +429,32 @@ class Monitor:
                     self.detector_error = str(exc)
                     self.detector_tried = time.monotonic()
             return self._detector
+
+    def ppe(self):
+        """The helmet and vest checker, or None while it is being got ready or with the reason in ppe_error.
+
+        The first time it is a large download, so that happens beside the cameras, not in them.
+        A download that did not work is tried again after five minutes."""
+        with self.ppe_lock:
+            due = self.ppe_tried is None or time.monotonic() - self.ppe_tried >= 300
+            if self._ppe is None and due and not (self.ppe_thread and self.ppe_thread.is_alive()):
+                self.ppe_thread = threading.Thread(target=self._load_ppe, daemon=True)
+                self.ppe_thread.start()
+            return self._ppe
+
+    def _make_ppe(self):
+        ppe.fetch(self.data / "models")
+        return ppe.Checker(self.data / "models")
+
+    def _load_ppe(self) -> None:
+        try:
+            checker = self.make_ppe()
+        except Exception as exc:
+            with self.ppe_lock:
+                self.ppe_error, self.ppe_tried = str(exc), time.monotonic()
+        else:
+            with self.ppe_lock:
+                self._ppe, self.ppe_error = checker, ""
 
     # Running -----------------------------------------------------------------
 
