@@ -16,6 +16,7 @@ PRESETS = {
         {"type": "seen", "what": "person", "label": "Person in the shed at night", "hours": "21:00-05:00", "sureness": "low"},
         {"type": "cover", "label": "Birds piling up here", "thing": "birds", "mode": "above", "percent": 60, "minutes": 10},
         {"type": "cover", "label": "Feed running out", "thing": "feed", "mode": "below", "percent": 20, "minutes": 15, "hours": "06:00-18:00"},
+        {"type": "activity", "label": "Birds quieter than usual", "percent": 50, "minutes": 30},
     ]),
     "shop": ("Shop", [
         {"type": "seen", "what": "person", "label": "Person after closing", "hours": "22:00-08:00"},

@@ -34,7 +34,7 @@ STYLE = """<style>
 </style>"""
 # The boxes on the form that belong to each kind of rule
 BOXES = {"seen": ("what", "sureness"), "visit": ("sureness", "minutes"), "crowd": ("sureness", "limit", "minutes"),
-         "idle": ("minutes",), "cover": ("thing", "mode", "percent", "minutes"), "ppe": ("wear",)}
+         "idle": ("minutes",), "cover": ("thing", "mode", "percent", "minutes"), "ppe": ("wear",), "activity": ("percent", "minutes")}
 
 
 def e(value) -> str:
@@ -97,8 +97,11 @@ def rule_fields(spec: dict, new: bool) -> str:
     if shows("cover"):
         out.append(field("Alert when it fills", options("mode", [("above", "more than"), ("below", "less than")], spec.get("mode", "above"))
                          + f' <input name="percent" type="number" min="1" max="99" value="{value("percent", 50)}" size="5"> % of the area', only("cover")))
+    if shows("activity"):
+        out.append(field("Alert when movement falls below", f'<input name="usual" type="number" min="1" max="99" value="{value("percent", 50)}" size="5">'
+                         " % of what is usual at that time of day", only("activity")))
     hint = {"visit": "at least every (empty = once in these hours)", "idle": "alert after standing still", "cover": "only if it lasts",
-            "crowd": "only if it lasts"}
+            "crowd": "only if it lasts", "activity": "averaged over (empty = 30)"}
     for kind, text in hint.items():
         if shows(kind):
             out.append(field(f"Minutes: {text}", f'<input name="minutes{("_" + kind) if new else ""}" type="number" min="0" step="any" value="{value("minutes")}" size="6">', only(kind)))
@@ -118,7 +121,8 @@ def rule_values(fields: dict, kind: str) -> dict:
         if not valid_title(spec["thing"]):
             raise InputError("Give the thing a short plain name, such as birds or dust net")
     minutes = fields.get(f"minutes_{kind}", fields.get("minutes", ""))
-    for key, typed, low, high in (("limit", fields.get("limit", ""), 0, 1000), ("percent", fields.get("percent", ""), 1, 99),
+    share = fields.get("usual" if kind == "activity" else "percent", "")  # both forms are on the page at once
+    for key, typed, low, high in (("limit", fields.get("limit", ""), 0, 1000), ("percent", share, 1, 99),
                                   ("minutes", minutes, 0, 24 * 60)):
         if key in BOXES[kind] and typed.strip():
             try:

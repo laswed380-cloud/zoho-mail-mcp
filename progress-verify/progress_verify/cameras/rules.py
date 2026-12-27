@@ -5,10 +5,12 @@ files and reads no clock, so the same pictures and times give the same answers."
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import numpy as np
 from PIL import Image
@@ -22,6 +24,8 @@ SURE = 0.8  # one look is enough for a person or vehicle this clear
 SEEN = {"person": ("a person", "people"), "vehicle": ("a vehicle", "vehicles"), "animal": ("an animal", "animals")}
 WEAR = {"both": ("helmet", "vest"), "helmet": ("helmet",), "vest": ("vest",)}
 CHECK_EVERY = 5.0  # seconds between checks of what people wear: it takes more work than finding them
+USUAL_DAYS, NEEDED_DAYS, AROUND = 7, 3, 10  # days looked back; days needed; minutes either side of a time of day
+STILL = 0.003  # where this little usually moves (as when birds sleep in the dark) there is nothing to miss
 # type -> (name on the screen, what it needs before it can run)
 TYPES = {
     "seen": ("Nobody should be here", ""),
@@ -30,6 +34,7 @@ TYPES = {
     "idle": ("Something must keep moving here", "area"),
     "cover": ("How much of the area something fills", "area teach"),
     "ppe": ("Helmet and vest must be worn", ""),
+    "activity": ("Much less movement than usual", ""),
 }
 
 
@@ -379,7 +384,128 @@ class Ppe(Rule):
         return [Event("alert", f"{self.label}: {', '.join(said)}", bad)]
 
 
-KINDS = {"seen": Seen, "visit": Visit, "crowd": Crowd, "idle": Idle, "cover": Cover, "ppe": Ppe}
+class Memory:
+    """What moved, minute by minute. A real camera keeps this on disk (store.Notebook)."""
+
+    def __init__(self):
+        self.minutes: dict[datetime, float] = {}
+
+    def add(self, minute: datetime, value: float) -> None:
+        self.minutes[minute] = value
+
+    def between(self, first: datetime, last: datetime) -> list[tuple[datetime, float]]:
+        return sorted((m, v) for m, v in self.minutes.items() if first <= m <= last)
+
+
+class Activity(Rule):
+    """Much less movement than this camera usually shows at this time of day, as when a flock is
+    ill, too hot or has no light. What is usual is learnt from the camera's own last days."""
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.minutes = max(5.0, self.minutes or 30.0)
+        self.percent = float(spec.get("percent") or 50)
+        self.notebook = Memory()
+        self.latch = Latch(gap=2 * 3600, clear=900, need=1, of=1)
+        self.days_before: dict[date, dict[int, list[tuple[date, float]]]] = {}
+        self.recent: deque[tuple[datetime, float]] | None = None
+        self.reset()
+
+    def reset(self) -> None:
+        self.before: tuple[datetime, np.ndarray] | None = None
+        self.minute: datetime | None = None
+        self.moved: list[float] = []
+
+    def key(self) -> str:
+        """Another area or pace of looking gives figures that cannot be compared with these."""
+        return f"{self.id}-{hashlib.sha1(json.dumps([self.area, float(self.every)]).encode()).hexdigest()[:10]}"
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.reset()
+            self.latch.reset()
+            return []
+        minute = look.now.replace(second=0, microsecond=0)
+        events = self._minute_over() if self.minute not in (None, minute) else []
+        self.minute = minute
+        if look.image is None:
+            self.before = None
+            return events
+        gray = _gray(look.image)
+        if self.before:
+            when, before = self.before
+            if before.shape == gray.shape and 0 < (look.now - when).total_seconds() <= 3 * self.every + 1:
+                area = area_mask(self.area, gray.shape[1], gray.shape[0])
+                if area.any():  # the share of the area that changed since the last look
+                    self.moved.append(float((_change(gray, before)[area] > 20).mean()))
+        self.before = (look.now, gray)
+        return events
+
+    def _minute_over(self) -> list[Event]:
+        moved, self.moved = self.moved, []
+        if len(moved) * self.every < 30:  # a minute counts when at least half of it was seen
+            return []
+        minute, value = self.minute, sum(moved) / len(moved)
+        self.notebook.add(minute, value)
+        start = minute - timedelta(minutes=self.minutes - 1)
+        if self.recent is None:  # just started: what was seen before a restart still counts
+            self.recent = deque(self.notebook.between(start, minute))
+        else:
+            self.recent.append((minute, value))
+        while self.recent and self.recent[0][0] < start:
+            self.recent.popleft()
+        return self._judge(minute)
+
+    def _usual(self, when: datetime) -> float | None:
+        """The middle value around this time of day on the days before; None until there are enough days."""
+        history = self.days_before.get(when.date())
+        if history is None:
+            today = datetime.combine(when.date(), time())
+            history = {}
+            for seen, value in self.notebook.between(today - timedelta(days=USUAL_DAYS), today - timedelta(minutes=1)):
+                history.setdefault(seen.hour * 60 + seen.minute, []).append((seen.date(), value))
+            self.days_before = {day: kept for day, kept in self.days_before.items() if (when.date() - day).days == 1}
+            self.days_before[when.date()] = history
+        now = when.hour * 60 + when.minute
+        near = [item for at in range(now - AROUND, now + AROUND + 1) for item in history.get(at % 1440, ())]
+        if len({day for day, _ in near}) < NEEDED_DAYS:
+            return None
+        return float(np.median([value for _, value in near]))
+
+    def _against_usual(self, rows) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+        """(value, usual) for the minutes where the usual is known, and for those where birds usually move."""
+        known = [(value, usual) for when, value in rows if (usual := self._usual(when)) is not None]
+        return known, [(value, usual) for value, usual in known if usual >= STILL]
+
+    def _judge(self, minute: datetime) -> list[Event]:
+        if len(self.recent) < self.minutes * 2 / 3:
+            self.state = "watching"
+            return []
+        known, moving = self._against_usual(self.recent)
+        if len(known) < len(self.recent) * 2 / 3:
+            self.state = f"learning what is usual at this time of day (it takes {NEEDED_DAYS} days)"
+        elif len(moving) < len(known) / 2:
+            self.state = "usually still at this time: not judged"
+        else:
+            ratio = sum(value for value, _ in moving) / sum(usual for _, usual in moving)
+            self.state = f"movement is {ratio:.0%} of what is usual now"
+            if not self.latch.update(minute, ratio * 100 < self.percent):
+                return []
+            return [Event("alert", f"{self.label}: only {ratio:.0%} of the usual movement for this time of day, "
+                                   f"over the last {self.minutes:.0f} minutes")]
+        self.latch.reset()  # not judged now: a drop that is still there later is told again
+        return []
+
+    def day_ratio(self, day: date) -> float | None:
+        """A whole day against what was usual before it: a slow decline shows here."""
+        first = datetime.combine(day, time())
+        _, moving = self._against_usual(self.notebook.between(first, first + timedelta(minutes=1439)))
+        if len(moving) < 60:
+            return None
+        return sum(value for value, _ in moving) / sum(usual for _, usual in moving)
+
+
+KINDS = {"seen": Seen, "visit": Visit, "crowd": Crowd, "idle": Idle, "cover": Cover, "ppe": Ppe, "activity": Activity}
 
 
 def make(spec: dict, every: float) -> Rule:

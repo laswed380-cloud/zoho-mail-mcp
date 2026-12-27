@@ -73,6 +73,7 @@ webcam number, a video file or a folder of pictures also work.
 | Something must keep moving | nothing moves in the area for so many minutes | anti-smog gun, conveyor |
 | Helmet and vest must be worn | someone in the area is without a safety helmet, a high-visibility vest, or either, as you choose | building site, work zone |
 | How much of the area something fills | more, or less, than a set share | birds piling in a corner, dust net taken down, open feed tray empty |
+| Much less movement than usual | over half an hour there is less than half (or your share) of the movement this camera usually shows at that time of day | a flock that is unwell, too hot, or without light |
 
 Every camera is also checked for being off, stuck, black, blurred or moved.
 
@@ -80,6 +81,11 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
   done.
 - For birds piling up, draw the area over the corner where they pile, watch a normal
   day (the screen shows the share now), then set the limit above what you see.
+- "Much less movement than usual" says nothing for its first three days: it is
+  learning. Draw its area over the floor where the birds are, leaving out fans and
+  swinging things. "Usual" follows the last seven days, so a slow decline does not set
+  it off; the daily summary gives each day's movement as a share of the usual. It is a
+  reason to go and look, not a finding that birds are sick.
 - "Feed running out" works only where the camera can see the feed itself, as in an
   open tray or trough. It cannot see inside a closed feeder.
 - "Something must keep moving" has not been tried on a real machine: switch yours off
@@ -113,12 +119,15 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
 | Finding people on 734 dark photographs ([ExDark](https://github.com/cs-chan/Exclusively-Dark-Image-Dataset); photographs, not CCTV) | Normal setting: someone found in 89% of the pictures with people; a false "person" in 7% of those without. Stricter: 81% and 3% |
 | 21 real chicken-shed CCTV clips, 16 minutes, no people in them | No false camera-fault alarms. Stricter setting: no false "person" alert. Normal setting: false alerts on 5 clips, hens taken for people |
 | The same shed, birds taught by clicking | Sensible in even light. In hard sun, shadows are counted as birds and the figure reads high |
+| Movement of birds, on the same clips | Short clips from one camera differed by up to about 1.8 times. A grainy picture with nothing moving measures zero |
 | Live stream from a stand-in RTSP camera | Alert 13 seconds after start; "no picture" 60 seconds after it stopped; "back" 12 seconds after it returned |
 | Helmets and vests, on 252 photographs the checker had not been trained on (people at work and elsewhere; photographs, not CCTV) | Bare heads flagged: 91%, and 84% with people shrunk to a sixth of the picture's height. Helmet wearers wrongly flagged: 2%. Missing vests flagged: 87% (74% shrunk). Vest wearers wrongly flagged: 4% or less |
 | Browser screen | Every step above done in a real browser |
 | Windows (GitHub's Windows Server, not Windows 10) | Setup with `Start.bat`, a second start, start at sign-in and the automatic tests all worked |
 
-**Not tested:** your cameras; helmets and vests on real CCTV; night-vision footage; building-site footage; a dust net,
+**Not tested:** the movement alert on real days of one shed, or on a flock that was
+unwell (no such footage is at hand: it has run on made-up pictures over made-up days);
+your cameras; helmets and vests on real CCTV; night-vision footage; building-site footage; a dust net,
 feed level or a machine that stopped; real Telegram or email accounts; a camera on a
 Windows computer.
 
@@ -128,7 +137,8 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 ## What it cannot do
 
 - Find dead or sick birds, judge their health, or weigh them. A test of "something
-  has not moved" flagged feeders and walls, so it was taken out.
+  has not moved" flagged feeders and walls, so it was taken out. The movement alert
+  only says that the flock as a whole is quieter than usual.
 - Recognise shoplifting or the act of stealing. It can only say someone is where or
   when nobody should be.
 - Know who a person is, or check gloves, boots, goggles or harnesses.

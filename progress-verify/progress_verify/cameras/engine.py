@@ -111,6 +111,8 @@ class Runner:
 
     def _new(self, spec: dict) -> rules.Rule:
         rule = rules.make(spec, self.every)
+        if isinstance(rule, rules.Activity):
+            rule.notebook = self.monitor.store.notebook(self.name, rule.key())
         if isinstance(rule, rules.Visit):
             last = self.monitor.store.last(self.name, rule.label, "visit")
             if last:
@@ -316,6 +318,7 @@ class Monitor:
             camera = cameras.get(name, {"rules": [], "on": False})
             if camera.get("source", source) != source:  # the old picture and ignored spots belong to the old view
                 camera.pop("ignore", None)
+                self.store.forget_movement(name)  # what is usual was learnt on the old view
                 for file in ("latest.jpg", "teach-shot.jpg", "teach-preview.jpg"):
                     (self.folder / name / file).unlink(missing_ok=True)
             camera.update(source=source, every=every)
@@ -335,6 +338,7 @@ class Monitor:
             self.version += 1
             # A new camera with this name must not inherit the old one's teaching or picture.
             self.lessons.pop(name, None)
+            self.store.forget_movement(name)
             shutil.rmtree(self.folder / name / "teach", ignore_errors=True)
             for file in ("latest.jpg", "teach-shot.jpg", "teach-preview.jpg"):
                 (self.folder / name / file).unlink(missing_ok=True)
@@ -520,10 +524,25 @@ class Monitor:
             keep = int(settings.get("keep_days") or 30)
             for camera, picture in self.store.purge(now - timedelta(days=keep)):
                 (self.folder / camera / "pictures" / Path(picture).name).unlink(missing_ok=True)
+            # What is usual needs the last week, however short the pictures are kept.
+            self.store.forget_movement(before=now - timedelta(days=max(keep, rules.USUAL_DAYS + 1)))
         at = settings.get("summary_at")
         if at and f"{now:%H:%M}" >= at and settings.get("summary_sent") != f"{now:%Y-%m-%d}":
             self.save_settings({"summary_sent": f"{now:%Y-%m-%d}"})
             self.sender.send(0, "daily summary", self.summary(now.date() - timedelta(days=1)), None)
+
+    def movement(self, name: str, day: date) -> list[str]:
+        """How much moved that day against the days before, for each rule that learns what is usual."""
+        camera = self.cameras().get(name, {})
+        said = []
+        for spec in camera.get("rules", []):
+            if spec.get("type") != "activity":
+                continue
+            rule = rules.make(spec, float(camera.get("every") or 2))
+            rule.notebook = self.store.notebook(name, rule.key())
+            if (ratio := rule.day_ratio(day)) is not None:
+                said.append(f"{rule.label}: movement was {ratio:.0%} of the usual")
+        return said
 
     def summary(self, day: date) -> str:
         """The day in a few lines, so that no message is not mistaken for no problem."""
@@ -538,6 +557,7 @@ class Monitor:
             seen, blind = watched.get(name, (0.0, 0.0))
             lines.append(f"{name}: watched {seen:.1f} h" + (f", no usable picture {blind:.1f} h" if blind >= 0.1 else ""))
             lines += [f"NOT SET UP: {name}: {text}" for text in self.not_set_up(name)]
+            lines += [f"{name}: {text}" for text in self.movement(name, day)]
         lines += [f"NOT CHECKED: {e['camera']}: {e['message']}" for e in events if e["kind"] == "unchecked"][:10]
         lines.append(f"Alerts: {len(alerts)} ({sum(1 for e in alerts if e['feedback'] == 'false')} marked false).")
         lines += [f"- {e['time'][11:16]} {e['camera']}: {e['message']}" for e in alerts[:15]]

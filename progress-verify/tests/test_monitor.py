@@ -270,6 +270,24 @@ def test_daily_summary_and_old_records(monitor, monkeypatch):
     assert "NOT SET UP: shed: Piling (draw the area)" in text
 
 
+def test_what_usually_moves_is_kept_told_daily_and_forgotten_with_the_view(monitor):
+    camera(monitor, type="activity", label="Quiet flock", percent=50)
+    runner = Runner(monitor, "gate", monitor.cameras()["gate"])
+    runner.refresh()
+    rule = runner.rules[0]
+    for back in range(1, 4):
+        for minute in range(120):
+            rule.notebook.add(datetime.combine(NOON.date() - timedelta(days=back), NOON.time()) + timedelta(minutes=minute), 0.06)
+    yesterday = NOON.date() - timedelta(days=1)
+    for minute in range(120):
+        rule.notebook.add(datetime.combine(NOON.date(), NOON.time()) + timedelta(minutes=minute), 0.045)
+    assert monitor.movement("gate", NOON.date()) == ["Quiet flock: movement was 75% of the usual"]
+    assert "gate: Quiet flock: movement was 75% of the usual" in monitor.summary(NOON.date())
+    assert monitor.movement("gate", yesterday) == []  # only two days came before it
+    monitor.save_camera("gate", "rtsp://10.0.0.10/live")  # it looks elsewhere now
+    assert monitor.movement("gate", NOON.date()) == []
+
+
 def test_store(tmp_path):
     store = Store(tmp_path / "w.db")
     store.add(NOON, "a", "r", "alert", "one", "a.jpg")
@@ -624,13 +642,19 @@ def test_changing_rules_from_the_screen(site):
     assert app.monitor.cameras()["gate"]["rules"][0]["minutes"] is None
     client.post("/rule/preset", name="gate", preset="poultry")
     client.post("/rule/preset", name="gate", preset="poultry")
-    assert len(app.monitor.cameras()["gate"]["rules"]) == 6
+    assert len(app.monitor.cameras()["gate"]["rules"]) == 7
+    # The share of the usual has its own box: the box for "how much fills the area" is on the same form.
+    client.post("/rule/add", name="gate", type="activity", usual="40", percent="70", minutes_activity="20", label="Quiet flock")
+    quiet = app.monitor.cameras()["gate"]["rules"][-1]
+    assert (quiet["percent"], quiet["minutes"]) == (40, 20)
+    assert 'name="usual" type="number" min="1" max="99" value="40"' in client.get(f"/rule?name=gate&rule={quiet['id']}")[1]
+    client.post("/rule/delete", name="gate", rule=quiet["id"])
     client.post("/rule/delete", name="gate", rule="r1")
-    assert len(app.monitor.cameras()["gate"]["rules"]) == 5
+    assert len(app.monitor.cameras()["gate"]["rules"]) == 6
     assert "No such rule" in client.post("/rule/delete", name="gate", rule="r1")[1]
     assert client.post("/camera/source", name="gate", source="rtsp://10.0.0.10/live", every="3")[1].endswith("msg=Address changed.")
     changed = app.monitor.cameras()["gate"]
-    assert (changed["source"], changed["every"], len(changed["rules"])) == ("rtsp://10.0.0.10/live", 3.0, 5)
+    assert (changed["source"], changed["every"], len(changed["rules"])) == ("rtsp://10.0.0.10/live", 3.0, 6)
     client.post("/camera/delete", name="gate")
     assert app.monitor.cameras() == {}
 

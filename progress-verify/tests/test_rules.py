@@ -159,6 +159,88 @@ class Bright:
         return np.asarray(teach.shrink(image).convert("L")) > 150
 
 
+def flock(movers, seed=1, birds=30):
+    """A shed floor with birds as dark squares; `movers` of them are somewhere else each time."""
+    rng = np.random.default_rng(seed)
+    places = [(int(rng.integers(0, 600)), int(rng.integers(0, 330))) for _ in range(birds)]
+
+    def picture():
+        for i in range(movers):
+            places[i] = (int(rng.integers(0, 600)), int(rng.integers(0, 330)))
+        image = Image.new("RGB", (640, 360), (170, 150, 120))
+        draw = ImageDraw.Draw(image)
+        for x, y in places:
+            draw.rectangle([x, y, x + 24, y + 18], fill=(60, 40, 30))
+        return image
+
+    return picture
+
+
+def over_time(one, start, minutes, picture):
+    """Watch for some minutes, a look every 10 seconds; returns the alerts and the minutes they came at."""
+    out = []
+    for offset in range(0, minutes * 60, 10):
+        when = start + timedelta(seconds=offset)
+        out += [(offset // 60, event.message) for event in one.step(look(when, image=picture(), seconds=10))]
+    return out
+
+
+@pytest.fixture(scope="module")
+def usual():
+    """How much of the picture changes when 12 of the birds are on the move."""
+    one = rule("activity", every=10)
+    over_time(one, MONDAY, 5, flock(12))
+    return float(np.mean([value for _, value in one.notebook.between(MONDAY, MONDAY + timedelta(minutes=5))]))
+
+
+def past(one, days, level, start=MONDAY.replace(hour=9), minutes=180):
+    for back in range(1, days + 1):
+        for minute in range(minutes):
+            when = start - timedelta(days=back) + timedelta(minutes=minute)
+            one.notebook.add(when, level(when) if callable(level) else level)
+
+
+def test_a_flock_quieter_than_usual(usual):
+    assert usual > 0.01
+    new = rule("activity", every=10, label="Quiet")
+    past(new, 2, usual)  # two days are not enough to say what is usual
+    assert over_time(new, MONDAY, 40, flock(0)) == [] and new.state.startswith("learning what is usual")
+
+    one = rule("activity", every=10, label="Quiet")
+    past(one, 3, usual)
+    assert over_time(one, MONDAY, 40, flock(12)) == []
+    assert one.state.startswith("movement is ") and 80 <= int(one.state.split()[2].rstrip("%")) <= 120
+    said = over_time(one, MONDAY + timedelta(minutes=40), 90, flock(1))
+    assert len(said) == 1 and said[0][1].startswith("Quiet: only ") and "of the usual movement" in said[0][1]
+    assert 5 < said[0][0] <= 30  # once the half hour averaged over is mostly quiet
+
+
+def test_birds_asleep_and_lights_coming_on_are_not_a_quiet_flock(usual):
+    night = MONDAY.replace(hour=1)
+    one = rule("activity", every=10)
+    past(one, 3, 0.0002, start=night)
+    assert over_time(one, night, 45, flock(0)) == [] and one.state == "usually still at this time: not judged"
+
+    lit = MONDAY.replace(hour=5, minute=30)  # the lights come on at half past five, every day
+    two = rule("activity", every=10)
+    past(two, 3, lambda when: usual if when.time() >= lit.time() else 0.0002, start=MONDAY.replace(hour=4), minutes=180)
+    dark, light = flock(0), flock(12)
+    assert over_time(two, MONDAY.replace(hour=4, minute=45), 45, dark) == []
+    assert over_time(two, lit, 45, light) == []
+
+
+def test_the_usual_is_still_known_after_a_restart(usual):
+    first = rule("activity", every=10)
+    past(first, 3, usual)
+    over_time(first, MONDAY, 29, flock(12))
+    again = rule("activity", every=10)  # the program is started again
+    again.notebook = first.notebook
+    assert over_time(again, MONDAY + timedelta(minutes=29), 3, flock(12)) == []
+    assert again.state.startswith("movement is ")  # no half hour of waiting
+    assert rule("activity", every=10).key() != rule("activity", every=10, area=[[0, 0], [1, 0], [1, 1]]).key()
+    assert rule("activity", every=2).key() != rule("activity", every=10).key()
+
+
 def test_how_much_of_an_area_is_filled():
     lesson = lambda thing: Bright()
     one = rule("cover", thing="birds", mode="above", percent=30, minutes=0, area=[[0, 0], [0.5, 0], [0.5, 1], [0, 1]])
