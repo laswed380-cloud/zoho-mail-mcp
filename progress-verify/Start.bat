@@ -18,7 +18,7 @@ if errorlevel 1 goto failed
 echo ok> ".venv\.ready"
 
 :run
-.venv\Scripts\python -m progress_verify serve
+.venv\Scripts\python -m progress_verify serve %*
 pause
 exit /b
 
