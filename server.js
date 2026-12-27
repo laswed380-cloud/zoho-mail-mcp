@@ -13,6 +13,8 @@ const API_KEY = process.env.MCP_API_KEY;
 const OAUTH_CLIENT_ID = process.env.OAUTH_CLIENT_ID || "claude-ai";
 const OAUTH_CLIENT_SECRET = process.env.OAUTH_CLIENT_SECRET || API_KEY;
 const PORT = parseInt(process.env.PORT || "3000", 10);
+// Without a secret the sign-in token below could be worked out by anyone.
+const HAS_SECRET = Boolean(API_KEY || process.env.OAUTH_CLIENT_SECRET);
 
 // Deterministic token — derived from secrets, survives server restarts
 const STATIC_TOKEN = createHash("sha256")
@@ -248,11 +250,17 @@ const app = express();
 app.set("trust proxy", 1); // trust Fly.io / Render reverse proxy for HTTPS
 app.use(express.json());
 
+// Open without signing in: health checks, and what signing in itself needs.
+// Matched exactly: a prefix test with "/" in the list let every request through.
+const PUBLIC_PATHS = new Set(["/", "/health", "/oauth/authorize", "/oauth/token"]);
+const baseUrl = (req) => `${req.protocol}://${req.get("host")}`;
+
 // Auth middleware — accepts API key OR valid OAuth Bearer token
 app.use((req, res, next) => {
-  const skip = ["/health", "/", "/.well-known/oauth-authorization-server",
-                "/oauth/authorize", "/oauth/token"];
-  if (skip.some(p => req.path === p || req.path.startsWith(p))) return next();
+  if (PUBLIC_PATHS.has(req.path) || req.path.startsWith("/.well-known/")) return next();
+
+  if (!HAS_SECRET) return res.status(503).json({ error: "Set MCP_API_KEY on the server: mail is not served without it" });
+  res.set("WWW-Authenticate", `Bearer resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource"`);
 
   const header = req.headers.authorization || "";
   const apiKey = req.headers["x-api-key"];
@@ -271,13 +279,17 @@ app.use((req, res, next) => {
 });
 
 app.get("/", (_req, res) => res.json({ ok: true, service: "zoho-mail-mcp" }));
-app.get("/health", (_req, res) => res.json({ ok: true, email: EMAIL, region: REGION }));
+app.get("/health", (_req, res) => res.json({ ok: true }));  // open to anyone: says nothing about the mailbox
 
 // ─── OAuth 2.0 endpoints (required for Claude.ai MCP connector) ─────────────
 
 // Discovery metadata
+app.get(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"], (req, res) => {
+  res.json({ resource: `${baseUrl(req)}/mcp`, authorization_servers: [baseUrl(req)], bearer_methods_supported: ["header"] });
+});
+
 app.get("/.well-known/oauth-authorization-server", (req, res) => {
-  const base = `${req.protocol}://${req.get("host")}`;
+  const base = baseUrl(req);
   res.json({
     issuer: base,
     authorization_endpoint: `${base}/oauth/authorize`,
@@ -285,6 +297,7 @@ app.get("/.well-known/oauth-authorization-server", (req, res) => {
     response_types_supported: ["code"],
     grant_types_supported: ["authorization_code", "client_credentials"],
     code_challenge_methods_supported: ["S256", "plain"],
+    token_endpoint_auth_methods_supported: ["client_secret_post", "client_secret_basic"],
   });
 });
 
@@ -300,12 +313,22 @@ app.get("/oauth/authorize", (req, res) => {
   res.redirect(url.toString());
 });
 
+// The client may send its name and secret in the form or in a Basic header (both are standard).
+function clientCredentials(req) {
+  const basic = /^Basic\s+(\S+)$/i.exec(req.headers.authorization || "");
+  if (!basic) return [req.body?.client_id, req.body?.client_secret];
+  const [id, ...rest] = Buffer.from(basic[1], "base64").toString("utf8").split(":");
+  const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
+  return [decoded(id), decoded(rest.join(":"))];
+}
+
 // Token endpoint
 app.post("/oauth/token", express.urlencoded({ extended: false }), (req, res) => {
-  const { grant_type, code, client_id, client_secret, redirect_uri } = req.body;
+  const { grant_type, code } = req.body || {};
+  const [client_id, client_secret] = clientCredentials(req);
 
   // Validate client
-  if (client_id !== OAUTH_CLIENT_ID || client_secret !== OAUTH_CLIENT_SECRET) {
+  if (!HAS_SECRET || client_id !== OAUTH_CLIENT_ID || client_secret !== OAUTH_CLIENT_SECRET) {
     return res.status(401).json({ error: "invalid_client" });
   }
 
@@ -365,5 +388,5 @@ setInterval(() => {
 
 app.listen(PORT, () => {
   console.log(`Zoho Mail MCP server running on port ${PORT}`);
-  console.log(`Email: ${EMAIL} | Region: ${REGION} | Auth: ${API_KEY ? "enabled" : "DISABLED"}`);
+  console.log(`Email: ${EMAIL} | Region: ${REGION} | Auth: ${HAS_SECRET ? "required" : "NO SECRET SET, mail is not served"}`);
 });
