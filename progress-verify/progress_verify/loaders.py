@@ -71,6 +71,7 @@ BOQ_COLUMNS = {
 }
 CLAIM_COLUMNS = {
     "code": CODE,
+    "description": DESCRIPTIONS,
     "unit": UNIT,
     "qty_previous": ["qty previous", "previous qty", "previous quantity", "upto previous bill", "up to previous bill", "previous"],
     "qty_this": ["qty this", "qty this bill", "this bill qty", "this bill", "current qty", "this period",
@@ -83,7 +84,7 @@ CLAIM_COLUMNS = {
 MEASUREMENT_COLUMNS = {
     "code": CODE,
     "location": LOCATION,
-    "qty": [*QTY, "measured qty", "completed qty"],
+    "qty": [*QTY, "measured qty", "completed qty", "total done to date"],
     "date": ["date", "measured on"],
     "source": ["source", "method"],
     "confirmed": ["confirmed", "checked"],
@@ -258,6 +259,7 @@ CONTRACT_FIELDS = {
     "deduct_ld": ["deduct ld", "deduct delay damages"],
     "apply_recoveries": ["apply recoveries"],
     "tax_pct": ["tax pct", "tax", "gst"],
+    "tender_pct": ["tender pct", "tender percentage", "percentage above below", "percentage above or below"],
     "defect_days": ["defect days", "days to close a defect"],
     "site_lat": ["site lat", "site latitude"],
     "site_lon": ["site lon", "site longitude"],
@@ -656,7 +658,7 @@ def _fields(source: Source, known: dict) -> dict:
         if name is None:
             unknown.append(str(cells[0]))
             continue
-        if name in PERCENT_FIELDS:
+        if name in PERCENT_FIELDS or name == "tender_pct":
             value = _percent_value(row[1] if source.excel else None, value)
         out[name] = value
     if unknown:
@@ -681,6 +683,12 @@ def load_contract(data: dict, label: str = "contract.json") -> Contract:
     for name in PERCENT_FIELDS:
         if data.get(name) is not None:
             setattr(contract, name, _percent(data[name], f"{label} {name}"))
+    if data.get("tender_pct") not in (None, ""):
+        value = data["tender_pct"]
+        number = to_decimal(value.rstrip().removesuffix("%") if isinstance(value, str) else value, f"{label} tender_pct")
+        if number is not None and not -99 <= number <= 500:
+            raise InputError(f"{label} tender_pct: {number} is not a sensible percentage above (+) or below (-) the BOQ rates")
+        contract.tender_pct = number or ZERO
     for name in ("start_date", "completion_date"):
         if data.get(name):
             setattr(contract, name, to_date(data[name], f"{label} {name}"))
@@ -806,16 +814,21 @@ def load_claim(source: Source, currency: str | None = None, warnings: list[str] 
             continue  # heading, total or an item not claimed
         if rec.get("code") is None:
             raise InputError(f"{where}: a claimed quantity has no item number")
-        lines.append(ClaimLine(code=str(rec["code"]), row=row, unit=str(rec.get("unit") or ""), **numbers))
+        lines.append(ClaimLine(code=str(rec["code"]), row=row, unit=str(rec.get("unit") or ""),
+                               description=str(rec.get("description") or ""), **numbers))
     if not lines:
         raise InputError(f"{source.name}: no claimed quantities found")
     return lines
 
 
-def load_measurements(source: Source) -> list[Measurement]:
+def load_measurements(source: Source, default_date: date | None = None) -> list[Measurement]:
     out = []
     for row, rec in read_table(source, MEASUREMENT_COLUMNS, ["code", "location", "qty", "date"]):
         where = f"{source.name} row {row}"
+        if rec.get("qty") is None and not rec.get("photos") and not rec.get("note"):
+            continue  # a line of the measurement sheet that was not filled in
+        if rec.get("date") is None:
+            rec["date"] = default_date
         if rec.get("code") is None or rec.get("location") is None:
             raise InputError(f"{where}: item and location are required")
         qty = to_decimal(rec.get("qty"), where)
@@ -1042,7 +1055,7 @@ def load_project(folder: str | Path) -> Project:
         if unknown := [c for c in milestone.items if c not in project.boq]:
             raise InputError(f"Milestone '{milestone.name}': item(s) not in the BOQ: {', '.join(unknown)}")
     if source := files.find("measurements"):
-        project.measurements = load_measurements(source)
+        project.measurements = load_measurements(source, bill.period_to)
     if source := files.find("checks"):
         project.checks = load_checks(source)
     if source := files.find("certified_previous"):

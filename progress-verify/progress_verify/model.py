@@ -55,6 +55,7 @@ class ClaimLine:
     rate: Decimal | None = None
     amount_this: Decimal | None = None
     unit: str = ""
+    description: str = ""
 
 
 @dataclass
@@ -137,6 +138,7 @@ class Contract:
     tax_pct: Decimal = ZERO  # added on the certifiable amount
     deductions: list[tuple[str, Decimal]] = field(default_factory=list)  # (name, percent) taken from this bill
     extension_days: int = 0  # granted extension of time
+    tender_pct: Decimal = ZERO  # percentage-rate contracts: quoted above (+) or below (-) the BOQ rates
     defect_days: int = 14  # an open defect older than this is flagged
     rate_tolerance_pct: Decimal = ZERO
     over_delivery_pct: Decimal = ZERO

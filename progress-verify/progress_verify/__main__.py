@@ -54,7 +54,7 @@ def _check(argv: list[str]) -> int:
         currency = result.project.contract.currency
         if result.project.claim:
             print(f"Claimed this bill:     {currency} {result.claimed_gross:,.2f}")
-            print(f"Certifiable this bill: {currency} {result.certified_gross:,.2f}")
+            print(f"Certifiable this bill: {currency} {result.certified_gross + result.tender:,.2f}")
             print(f"Net payable:           {currency} {result.net:,.2f}")
         print(f"Verified progress:     {result.progress_pct:.1f}% of BOQ value")
         found += result.issues

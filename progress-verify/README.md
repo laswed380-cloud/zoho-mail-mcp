@@ -10,8 +10,8 @@ Two things in one program that runs on your own computer:
 It helps a person check. It does not replace one.
 Separate from the mail server in the folder above; it shares nothing with it.
 
-**State:** tried on test material only, not yet on your cameras. Use it beside your
-usual checks until its alerts have proved right for a few weeks.
+**State:** not yet used on a live job or your own cameras. Use it beside your usual
+checks until its alerts and figures have proved right for a few weeks.
 
 ## Start
 
@@ -156,9 +156,45 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 - **Monitoring:** progress against the plan.
 
 1. To see it work, press **Load the made-up demo project**, then **Run the checks**.
-2. For your own job, make a **New project**, download the **blank workbook**, fill
-   in the sheets you need, and upload it with the photos (a `.zip` is fine).
-3. Press **Run the checks**. Open the report, or download the `.csv`.
+2. To check a contractor's bill from your own spreadsheets, make a **New project** and
+   press **Check a contractor's bill** (below).
+3. For everything else (quality, procurement, inspections, plan), download the **blank
+   workbook**, fill in the sheets you need, upload it with the photos (a `.zip` is
+   fine) and press **Run the checks**.
+
+## Check a contractor's bill
+
+1. **The BOQ, with rates.** Upload the spreadsheet you have (`.xlsx`, `.xls` or CSV).
+   Titles, section headings, sub-items, several sheets and the government e-tender
+   template are read as they are. You are shown what was read, compared with the
+   file's own totals, before it is used. If a layout is not recognised, you can point
+   out the heading row and the columns.
+2. **The contractor's bill.** Lines are matched to BOQ items by item number where the
+   bill uses the BOQ's numbers, otherwise by description, rate, quantity and unit.
+   A line that could be two items is left for you to choose.
+3. **Site measurements.** Download the measurement sheet (your BOQ items), have your
+   engineer fill in the total done to date, and upload it. Unmeasured work is
+   certified as nothing.
+4. **Terms.** Bill date, percentage above or below (percentage-rate contracts),
+   retention, GST, TDS, cess, advance, quantity allowed above BOQ.
+5. **Check.** You get the figures, a report, and a payment certificate in Excel whose
+   sums are formulas. After approval, **Close this bill**: what was certified becomes
+   "certified before", so the same work is not paid twice.
+
+PDFs and scans are not read. Ask for the spreadsheet the document was made from.
+
+### What this was tested on
+
+| Test | Result |
+| --- | --- |
+| 31 works tenders from IIT Kanpur and IIT (BHU), taken at random and not looked at beforehand (all the government e-tender template) | All read; in every one the items add up to the total written in the file |
+| 4 other priced BOQs from two other organisations | All read. The first version read 1 of them; the reader was corrected on these, so they are not a blind test |
+| 9 unpriced tender BOQ files from a school (used while building) | All read, and flagged as having no rates |
+| Contractor bills **built for the test** from 3 of those BOQs, in 3 layouts (the matching was corrected on these) | Where the bill kept the BOQ's numbers, every line matched. With its own numbering, 212 of 215 matched and 3 identical-looking lines were left to choose; none matched wrongly |
+| One full bill through the screen | Net payable equal to a separate calculation, and to LibreOffice's from the certificate's formulas. The same bill sent in again certified nothing |
+
+Not tested: a real contractor's running bill (none is published), and a priced BOQ
+drawn up by a private firm.
 
 ## Filling in the workbook
 
@@ -257,8 +293,8 @@ picture, so captions can sway it.
 
 ## Paperwork checks: not proven yet, and not done
 
-- Only made-up data has been run through the paperwork checks: **no real contract,
-  BOQ or invoice yet.** Compare its first real results with your own working.
+- **No real contractor's bill, invoice register or test report** has been through it
+  yet. BOQs have (see above). Compare its first real results with your own working.
 - Nothing is measured from photos. Quantities come from the measurement records.
 - It does not read PDFs or scans: invoices, test reports and labels are typed in.
 - Photo dates and GPS can be edited.

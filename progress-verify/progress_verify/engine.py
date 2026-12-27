@@ -105,6 +105,7 @@ class Result:
     time_pct: Decimal | None
     unmeasured: list[str]  # BOQ items with no measurement record
     tax: Decimal = ZERO
+    tender: Decimal = ZERO  # tender percentage applied to the certifiable amount; negative when quoted below
     deductions: list[tuple[str, Decimal, Decimal]] = field(default_factory=list)  # name, percent, amount
     quality: qc.Quality = field(default_factory=qc.Quality)
     plan: monitor.PlanStatus | None = None
@@ -139,12 +140,14 @@ def verify(project: Project, vision=None) -> Result:
         issue("warning", "input", text)
 
     boq_total = sum((money(i.qty * i.rate) for i in project.boq.values()), ZERO)
+    factor = (HUNDRED + contract.tender_pct) / HUNDRED  # items stay at BOQ rates; this applies to the totals
     for item in project.boq.values():
         computed = money(item.qty * item.rate)
         if item.amount_stated is not None and abs(computed - item.amount_stated) > 1:
             issue("warning", "boq", f"BOQ amount {item.amount_stated:,.2f} is not quantity x rate ({computed:,.2f})", item.code)
-    if contract.value is not None and abs(contract.value - boq_total) > 1:
-        issue("warning", "contract", f"Contract value {contract.value:,.2f} differs from the BOQ total {boq_total:,.2f}")
+    if contract.value is not None and abs(contract.value - money(boq_total * factor)) > 1:
+        after = f" after the tender percentage ({money(boq_total * factor):,.2f})" if contract.tender_pct else ""
+        issue("warning", "contract", f"Contract value {contract.value:,.2f} differs from the BOQ total {boq_total:,.2f}{after}")
 
     # Evidence up to the bill date.
     measurements = [m for m in project.measurements if m.date <= bill.period_to]
@@ -247,7 +250,11 @@ def verify(project: Project, vision=None) -> Result:
             r.claimed_this = line.qty_this if line.qty_this is not None else r.claimed_cumulative - base
             rate = line.rate if line.rate is not None else boq.rate
             r.claimed_amount = line.amount_this if line.amount_this is not None else money(r.claimed_this * rate)
-            _check_line(line, boq, previous, certified_before is not None, r, issue)
+            # A percentage-rate bill may already show the rates with the percentage applied.
+            quoted = bool(contract.tender_pct) and line.rate is not None and line.rate != boq.rate and abs(line.rate - boq.rate * factor) <= Decimal("0.01")
+            if quoted:
+                r.claimed_amount = money(r.claimed_amount / factor)
+            _check_line(line, boq, previous, certified_before is not None, r, issue, quoted)
         else:
             r.claimed_cumulative = previous
             if r.verified > previous and project.claim:
@@ -296,7 +303,7 @@ def verify(project: Project, vision=None) -> Result:
         quantity = line.qty_this if line.qty_this is not None else line.qty_cumulative - (line.qty_previous or ZERO)
         amount = line.amount_this if line.amount_this is not None else money(quantity * (line.rate or ZERO))
         items.append(ItemResult(
-            code, "(not in BOQ)", line.unit, ZERO, line.rate or ZERO, in_boq=False, claimed=True,
+            code, f"(not in BOQ) {line.description}".strip(), line.unit, ZERO, line.rate or ZERO, in_boq=False, claimed=True,
             claimed_cumulative=line.qty_cumulative if line.qty_cumulative is not None else quantity,
             claimed_this=quantity, claimed_amount=amount, reasons=["not in BOQ"],
         ))
@@ -305,7 +312,8 @@ def verify(project: Project, vision=None) -> Result:
     # Money.
     claimed_gross = sum((r.claimed_amount for r in items), ZERO)
     certified_gross = sum((r.amount for r in items), ZERO)
-    value = contract.value if contract.value is not None else boq_total
+    certified = money(certified_gross * factor)  # what retention, tax and deductions are worked on
+    value = contract.value if contract.value is not None else money(boq_total * factor)
 
     def this_bill(pct: Decimal, cap: Decimal | None) -> Decimal:
         """Share of this bill when a percentage is taken on the running total up to a cap."""
@@ -313,14 +321,14 @@ def verify(project: Project, vision=None) -> Result:
             total = gross * pct / HUNDRED
             return money(total if cap is None else min(total, cap))
 
-        return to_date(previous_gross + certified_gross) - to_date(previous_gross)
+        return to_date(money((previous_gross + certified_gross) * factor)) - to_date(money(previous_gross * factor))
 
     cap = None if contract.retention_cap_pct is None else value * contract.retention_cap_pct / HUNDRED
     retention = this_bill(contract.retention_pct, cap)
     advance = this_bill(contract.advance_recovery_pct, contract.advance_paid)
 
-    tax = money(certified_gross * contract.tax_pct / HUNDRED)
-    deductions = [(name, pct, money(certified_gross * pct / HUNDRED)) for name, pct in contract.deductions]
+    tax = money(certified * contract.tax_pct / HUNDRED)
+    deductions = [(name, pct, money(certified * pct / HUNDRED)) for name, pct in contract.deductions]
 
     # Schedule.
     verified = {r.code: r.verified for r in items if r.in_boq}
@@ -388,14 +396,15 @@ def verify(project: Project, vision=None) -> Result:
         vision=seen, vision_name=getattr(vision, "name", "") if vision is not None else "",
         claimed_gross=claimed_gross, certified_gross=certified_gross, retention=retention,
         advance_recovery=advance, ld_exposure=ld_exposure, ld_deducted=ld_deducted,
-        net=certified_gross + tax - retention - advance - ld_deducted - sum((d[2] for d in deductions), ZERO),
-        possible_recovery=possible_recovery, progress_pct=progress_pct, time_pct=time_pct,
+        net=certified + tax - retention - advance - ld_deducted - sum((d[2] for d in deductions), ZERO),
+        tender=certified - certified_gross,
+        possible_recovery=money(possible_recovery * factor), progress_pct=progress_pct, time_pct=time_pct,
         unmeasured=[c for c in project.boq if c not in {code for code, _ in measured}],
         tax=tax, deductions=deductions, quality=quality, plan=plan,
     )
 
 
-def _check_line(line: ClaimLine, boq: BoqItem, previous: Decimal, previous_known: bool, r: ItemResult, issue) -> None:
+def _check_line(line: ClaimLine, boq: BoqItem, previous: Decimal, previous_known: bool, r: ItemResult, issue, quoted: bool = False) -> None:
     """Errors in the claim document itself."""
     code = line.code
     if None not in (line.qty_previous, line.qty_this, line.qty_cumulative):
@@ -406,7 +415,7 @@ def _check_line(line: ClaimLine, boq: BoqItem, previous: Decimal, previous_known
         if abs(computed - line.amount_this) > 1:
             issue("error", "claim", f"Claimed amount {line.amount_this:,.2f} is not quantity x rate ({computed:,.2f})", code)
             r.reasons.append("claim amount miscalculated")
-    if line.rate is not None and line.rate != boq.rate:
+    if line.rate is not None and line.rate != boq.rate and not quoted:
         issue("error", "claim", f"Claimed rate {line.rate:,.2f} differs from the BOQ rate {boq.rate:,.2f}; the BOQ rate is used", code)
         r.reasons.append("paid at BOQ rate")
     if line.unit and boq.unit and unit_key(line.unit) != unit_key(boq.unit):

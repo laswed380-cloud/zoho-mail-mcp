@@ -112,6 +112,10 @@ def _quality(doc: Doc, result: Result) -> None:
         )
 
 
+def _tender_label(pct: Decimal) -> str:
+    return f"Tender percentage ({qty_text(abs(pct))}% {'above' if pct > 0 else 'below'} BOQ rates)"
+
+
 def _payment(doc: Doc, result: Result) -> None:
     contract = result.project.contract
     doc.section("Payment this bill")
@@ -120,6 +124,8 @@ def _payment(doc: Doc, result: Result) -> None:
         ["Certifiable", _money(result.certified_gross)],
         ["Difference", _money(result.claimed_gross - result.certified_gross)],
     ]
+    if contract.tender_pct:
+        rows.append([_tender_label(contract.tender_pct), _money(result.tender)])
     if contract.tax_pct:
         rows.append([f"Add tax ({qty_text(contract.tax_pct)}%)", _money(result.tax)])
     rows += [["Less retention", _money(result.retention)], ["Less advance recovery", _money(result.advance_recovery)]]
@@ -248,6 +254,8 @@ def write_certificate(result: Result, path: Path) -> None:
                 _safe_cell("; ".join(r.reasons)),
             ])
         totals = [("Certifiable this bill", result.certified_gross)]
+        if result.project.contract.tender_pct:
+            totals.append((_tender_label(result.project.contract.tender_pct), result.tender))
         if result.project.contract.tax_pct:
             totals.append(("Add tax", result.tax))
         totals += [("Less retention", result.retention), ("Less advance recovery", result.advance_recovery),

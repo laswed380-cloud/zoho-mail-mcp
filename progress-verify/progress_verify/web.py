@@ -20,6 +20,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import billscreen
 from .cameras import screen
 from .cameras.engine import Monitor
 from .document import page
@@ -166,7 +167,9 @@ class App:
     def project_page(self, name: str) -> str:
         folder, quoted = self.project(name), urllib.parse.quote(name)
         hidden = f'<input type="hidden" name="name" value="{e(name)}">'
-        out = [f"<p><a href='/'>All projects</a></p><h1>{e(name)}</h1>"]
+        out = [f"<p><a href='/'>All projects</a></p><h1>{e(name)}</h1>",
+               f"<p><a href='/bill?name={quoted}'><strong>Check a contractor's bill</strong></a>, step by step, "
+               "from your own BOQ and bill spreadsheets.</p>"]
 
         results = []
         for label, stem, table in (("Bill, progress and quality check", "report", "certificate.csv"),
@@ -222,7 +225,7 @@ class App:
             run = run_checks(folder, folder / "out", as_of=as_of)
             said = []
             if run.bill and run.bill.project.claim:
-                said.append(f"Bill check: certifiable {run.bill.project.contract.currency} {run.bill.certified_gross:,.2f}, "
+                said.append(f"Bill check: certifiable {run.bill.project.contract.currency} {run.bill.certified_gross + run.bill.tender:,.2f}, "
                             f"net {run.bill.net:,.2f}.")
             elif run.bill:
                 said.append(f"Progress: {run.bill.progress_pct:.1f}% of BOQ value verified (no contractor's bill given).")
@@ -230,10 +233,22 @@ class App:
                 said.append(f"Procurement: payable {run.purchases.data.contract.currency} {run.purchases.payable:,.2f}, "
                             f"held {run.purchases.held:,.2f}.")
             return here, " ".join(said)
+        if path.startswith("/bill/"):
+            if result := billscreen.post(self, path, fields, files):
+                return result
         if path.startswith(CAMERA_PATHS):
             if result := screen.post(self, path, fields):
                 return result
         raise InputError("Unknown action")
+
+
+def back(path: str, fields: dict) -> str:
+    """Where to go after a refused change."""
+    if path.startswith(CAMERA_PATHS):
+        return screen.fallback(path, fields)
+    if path.startswith("/bill/"):
+        return billscreen.fallback(path, fields)
+    return "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
 
 
 def handler(app: App, port: int):
@@ -291,7 +306,7 @@ def handler(app: App, port: int):
                         return self.reply(200, path.read_bytes())
                     return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8" if file.endswith(".md") else "text/csv; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{file}"'})
-                found = screen.get(app, url.path, query)
+                found = billscreen.get(app, url.path, query) if url.path.startswith("/bill") else screen.get(app, url.path, query)
                 if isinstance(found, str):
                     script = url.path in ("/camera", "/area", "/teach")
                     return self.show(found, query.get("msg", ""), script=script)
@@ -330,16 +345,9 @@ def handler(app: App, port: int):
             try:
                 target, message = app.act(path, fields, files)
             except InputError as exc:
-                if path.startswith(CAMERA_PATHS):
-                    target = screen.fallback(path, fields)
-                else:
-                    target = "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
-                message = str(exc)
+                target, message = back(path, fields), str(exc)
             except PermissionError as exc:
-                if path.startswith(CAMERA_PATHS):
-                    target = screen.fallback(path, fields)
-                else:
-                    target = f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
+                target = back(path, fields)
                 message = f"{Path(exc.filename or 'A file').name} could not be written or read. If it is open in Excel, close it and try again."
             except Exception as exc:  # show it rather than drop the connection
                 target, message = "/", f"That did not work: {type(exc).__name__}: {exc}"

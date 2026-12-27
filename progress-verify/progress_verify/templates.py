@@ -16,6 +16,7 @@ CONTRACT_TERMS = [
     ("Advance paid", ""), ("Advance recovery %", ""), ("Variation tolerance %", "How far above a BOQ quantity may be paid"),
     ("LD % per week", "Delay damages"), ("LD cap %", ""), ("Deduct LD", "yes to take delay damages from the bill"),
     ("Apply recoveries", "yes to take back earlier over-payment"), ("Tax %", "Added on top, for example GST"),
+    ("Tender percentage", "Percentage-rate contracts only: -12.5 means quoted 12.5% below the BOQ rates"),
     ("Defect days", "An open defect older than this is flagged (14)"), ("Site latitude", "To check where photos were taken"),
     ("Site longitude", ""), ("Site radius (m)", "250"), ("Hold on photo errors", "yes to hold payment on photo problems"),
     ("Max photo age days", "30"), ("AI counts without confirmation", "Leave empty: a person should confirm"),
