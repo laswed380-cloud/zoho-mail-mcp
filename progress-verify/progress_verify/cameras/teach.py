@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .detect import not_loaded
+
 WIDTH = 480  # pictures are worked on at this width
 STEPS = 16
 WEIGHTS = np.array([1.0, 0.94, 0.94, 0.3], dtype=np.float32)
@@ -21,7 +23,7 @@ def cv():
     try:
         import cv2
     except ImportError as exc:
-        raise ValueError("This needs 'pip install opencv-python-headless'") from exc
+        raise ValueError(not_loaded("opencv-python-headless", exc)) from exc
     return cv2
 
 

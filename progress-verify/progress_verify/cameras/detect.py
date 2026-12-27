@@ -31,6 +31,14 @@ class Found:
     box: tuple[float, float, float, float]  # left, top, right, bottom, as shares of the picture
 
 
+def not_loaded(package: str, exc: ImportError) -> str:
+    """Why a part could not be loaded, and what to do about it."""
+    if "DLL load failed" in str(exc):  # Windows without Microsoft's C++ runtime
+        return (f"{package} could not start ({exc}). Install the Microsoft Visual C++ Redistributable from "
+                "https://aka.ms/vs/17/release/vc_redist.x64.exe and start Site checks again.")
+    return f"{package} could not be loaded ({exc}). Try: pip install {package}"
+
+
 def file_ok(path: Path) -> bool:
     if not path.is_file() or path.stat().st_size != MODEL_BYTES:
         return False
@@ -82,7 +90,7 @@ class Detector:
         try:
             import onnxruntime
         except ImportError as exc:
-            raise ValueError("Person detection needs 'pip install onnxruntime'") from exc
+            raise ValueError(not_loaded("onnxruntime", exc)) from exc
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads or max(1, (os.cpu_count() or 2) // 2)
         self.session = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])

@@ -389,6 +389,12 @@ def test_sending_is_retried_and_limited(monkeypatch):
     assert notify.Sender(lambda: {}, None, time.monotonic).send(1, "gate", "x", None) == ""
 
 
+def test_a_part_that_will_not_load_says_what_to_do():
+    windows = detect.not_loaded("onnxruntime", ImportError("DLL load failed while importing onnxruntime_pybind11_state"))
+    assert "Visual C++ Redistributable" in windows and "pip install" not in windows
+    assert "pip install onnxruntime" in detect.not_loaded("onnxruntime", ImportError("No module named 'onnxruntime'"))
+
+
 def test_a_wrong_download_is_thrown_away(inbox, monkeypatch, tmp_path):
     address, _ = inbox
 

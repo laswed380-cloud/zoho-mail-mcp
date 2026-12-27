@@ -373,7 +373,9 @@ def _cv2():
     try:
         import cv2
     except ImportError as exc:
-        raise ValueError("Video files and video streams need 'pip install opencv-python-headless'") from exc
+        from .cameras.detect import not_loaded
+
+        raise ValueError(not_loaded("opencv-python-headless", exc)) from exc
     return cv2
 
 
