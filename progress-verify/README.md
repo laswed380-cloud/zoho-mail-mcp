@@ -1,34 +1,144 @@
 # Site checks (progress-verify)
 
-Checks construction paperwork and tells you what does not add up:
+Two things in one program that runs on your own computer:
+
+1. **Camera rules.** It watches CCTV and sends an alert, with a picture, when a rule
+   you set is broken.
+2. **Paperwork checks.** It compares bills, progress, test results and invoices with
+   the records, and says what does not add up.
+
+It helps a person check. It does not replace one.
+Separate from the mail server in the folder above; it shares nothing with it.
+
+**State:** tried on test material only, not yet on your cameras. Use it beside your
+usual checks until its alerts have proved right for a few weeks.
+
+## Start
+
+Needs Python 3.10 or newer and, for the first start, the internet.
+
+On Windows, double-click **`Start.bat`**. The first time, and after an update, it
+sets itself up. Then it opens the screen. To have it start by itself when you sign
+in, double-click **`Start with Windows.bat`** once (again to turn that off). The
+camera rules have not yet been run on a Windows computer.
+
+Anywhere else:
+
+```bash
+pip install -r requirements.txt
+python -m progress_verify setup   # downloads the person detector, once
+python -m progress_verify serve
+```
+
+The screen opens at `http://127.0.0.1:8765/`. Only the computer it runs on can open
+it. Everything it saves is in the `progress-verify-data` folder in your home folder.
+
+## Cameras and rules
+
+1. **Cameras and rules → Add a camera.** Give it a name and its address, and pick a
+   ready-made set (building site, poultry shed, shop) if one fits.
+2. **Take a picture now**, to see that the address works.
+3. For each rule, set its hours, and **draw its area** on the picture if it is about
+   one place. Rules about birds, feed or a dust net also need **teaching**: click a
+   few places that are the thing and a few that are not, and check the red colour.
+4. **Phone alerts and settings:** set up Telegram or email and send a test message.
+5. **Start watching.** It takes up again by itself after a restart of the program.
+6. Mark each alert **Real** or **False alarm**. The daily report counts them, which
+   is how you find out whether a rule can be trusted.
+
+### Camera addresses
+
+Most network cameras and recorders give an address starting `rtsp://`. These are the
+usual forms (not tried here; your camera's manual is the authority):
+
+```
+Hikvision:       rtsp://user:password@192.168.1.64:554/Streaming/Channels/102
+Dahua, CP Plus:  rtsp://user:password@192.168.1.64:554/cam/realmonitor?channel=1&subtype=1
+```
+
+Both of these are the smaller "sub stream", which is easier on the computer. Make a
+separate viewing user on the camera, with a password of letters and digits: symbols
+such as `@` in an address can stop it working. An `http://` snapshot address, a
+webcam number, a video file or a folder of pictures also work.
+
+### The rules
+
+| Rule | Alerts when | Examples |
+| --- | --- | --- |
+| Nobody should be here | a person, vehicle or animal is seen in the area, in the set hours | site after dark, shed at night, shop after closing |
+| Someone must come here | nobody is seen within the set hours, or for so many minutes | feeding round, watchman round, counter left empty |
+| Not more than so many people | more people are in the area | a room or pit with a limit |
+| Something must keep moving | nothing moves in the area for so many minutes | fan, anti-smog gun, conveyor |
+| How much of the area something fills | more, or less, than a set share | birds piling in a corner, dust net taken down, open feed tray empty |
+
+Every camera is also checked for being off, stuck, black, blurred or moved.
+
+- "Someone must come here" only knows that a person was there, not that the work was
+  done.
+- For birds piling up, draw the area over the corner where they pile, watch a normal
+  day (the screen shows the share now), then set the limit above what you see.
+- "Feed running out" works only where the camera can see the feed itself, as in an
+  open tray or trough. It cannot see inside a closed feeder.
+- Night rules need cameras with night vision. A black picture is reported as a fault
+  and not judged.
+
+### Keeping it running
+
+- Keep the computer on and plugged in. It asks Windows not to go to sleep while
+  cameras are being watched; closing a laptop lid may still put it to sleep.
+- It watches only while the program is running.
+- If something stops the rules being checked (no detector, a full disk), the camera's
+  page says so and your phone is told, at most once an hour.
+- The **daily summary** on your phone lists the alerts, the rounds done, and how long
+  each camera was watched. If it does not arrive, look at the computer.
+- One look takes about a tenth of a second on a 4-core test computer. With many
+  cameras, or a slow computer, raise "seconds between looks".
+
+## What it was tested on
+
+| Test | Result |
+| --- | --- |
+| Finding people on 734 dark photographs ([ExDark](https://github.com/cs-chan/Exclusively-Dark-Image-Dataset); photographs, not CCTV) | Normal setting: someone found in 89% of the pictures with people; a false "person" in 7% of those without. Stricter: 81% and 3% |
+| 21 real chicken-shed CCTV clips, 16 minutes, no people in them | No false camera-fault alarms. Stricter setting: no false "person" alert. Normal setting: false alerts on 5 clips, hens taken for people |
+| The same shed, birds taught by clicking | Sensible in even light. In hard sun, shadows are counted as birds and the figure reads high |
+| Live stream from a stand-in RTSP camera | Alert 13 seconds after start; "no picture" 60 seconds after it stopped; "back" 12 seconds after it returned |
+| Browser screen | Every step above done in a real browser |
+
+**Not tested:** your cameras; night-vision footage; building-site footage; a dust net,
+feed level or a fan that stopped; real Telegram or email accounts; Windows.
+
+The poultry set starts its night rule on the stricter setting because of the second
+line. "Someone must come here" is always judged more strictly than an alarm.
+
+## What it cannot do
+
+- Find dead or sick birds, judge their health, or weigh them. A test of "something
+  has not moved" flagged feeders and walls, so it was taken out.
+- Recognise shoplifting or the act of stealing. It can only say someone is where or
+  when nobody should be.
+- Know who a person is, or check helmets and vests.
+- Measure building progress from a camera, or read dust sensors.
+
+## Privacy and safety
+
+- Put up a notice where cameras record people, and keep pictures no longer than you
+  need: India's data protection law covers them. Alerts and pictures are deleted
+  after 30 days unless you change that.
+- Camera addresses, the Telegram key and the email app password are kept in plain
+  files in the data folder. The screen has no sign-in: anyone using that computer can
+  use it.
+- With phone alerts on, the alert text and picture go through Telegram or your mail
+  service.
+- [NOTICE.md](NOTICE.md) lists the licences of the parts it uses.
+
+## Paperwork checks
 
 - **Bill and progress:** the contractor's bill against the contract, the BOQ, site
   measurements and inspection checks. Works out what can be certified.
 - **Quality:** test results against limits, and a defect register.
 - **Procurement:** purchase orders, deliveries and supplier invoices. Works out what
   can be paid and what material is not accounted for.
-- **Monitoring:** progress against the plan, and camera faults and movement.
-
-It helps a person check. It does not replace one, and **it does not detect theft**.
-Separate from the mail server in the folder above; it shares nothing with it.
-
-## Start
-
-Needs Python 3.10 or newer.
-
-On Windows, double-click **`Start.bat`** (not yet tried on a Windows PC). The first
-time, it sets itself up, which needs the internet. Then it opens the screen.
-
-Anywhere else:
-
-```bash
-pip install -r requirements.txt
-python -m progress_verify serve
-```
-
-The screen opens in the browser at `http://127.0.0.1:8765/`. Only the computer it
-runs on can open it. Projects are kept in the `progress-verify-data` folder in your
-home folder.
+- **Monitoring:** progress against the plan.
 
 1. To see it work, press **Load the made-up demo project**, then **Run the checks**.
 2. For your own job, make a **New project**, download the **blank workbook**, fill
@@ -93,29 +203,14 @@ delivery whose label does not match the specification is not payable.
 - **Material:** more gone than the measured work, the stock count and the allowed
   wastage explain.
 
-## Camera watch
+## Camera watch without rules
 
-On the screen under **Cameras and alerts**, or:
+The older command still works on its own: camera faults, and movement outside working
+hours, without telling what moved.
 
 ```bash
 python -m progress_verify watch "rtsp://user:password@192.168.1.20/stream" --name gate --hours 08:00-18:00 --days mon-sat
 ```
-
-The address can be a camera (`rtsp://` or `http://`), a webcam number, a video file
-or a folder of pictures. Video needs `pip install opencv-python-headless`
-(`Start.bat` installs it).
-
-It reports: camera offline, picture frozen, too dark, blurred, view moved or
-covered, and **movement outside working hours**. It does not know what moved: a
-dog, rain, insects or headlights can set it off, and it cannot tell theft from
-work.
-
-- Alerts are listed on the screen and saved to `alerts.csv`, most with a picture.
-- It watches only while the program is running.
-- For a message on your phone, give a notify address that accepts a text post, such
-  as an [ntfy](https://ntfy.sh) topic. Only the alert's words are sent, never a
-  picture, but anyone who knows the topic name can read them.
-- A camera's password is saved as typed, in `cameras.json` on the computer.
 
 ## Command line
 
@@ -145,10 +240,10 @@ reliably spot a photo that is not construction at all. Finished work, plaster,
 tiling, painting and waterproofing were not tested. It reads text written on a
 picture, so captions can sway it.
 
-## Not proven yet, and not done
+## Paperwork checks: not proven yet, and not done
 
-- Only made-up data has been run through it: **no real contract, BOQ, invoice or
-  camera yet.** Compare its first real results with your own working.
+- Only made-up data has been run through the paperwork checks: **no real contract,
+  BOQ or invoice yet.** Compare its first real results with your own working.
 - Nothing is measured from photos. Quantities come from the measurement records.
 - It does not read PDFs or scans: invoices, test reports and labels are typed in.
 - Photo dates and GPS can be edited.

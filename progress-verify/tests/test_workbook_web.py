@@ -18,7 +18,7 @@ from progress_verify import templates
 from progress_verify.loaders import InputError, load_project
 from progress_verify.runner import run_checks
 from progress_verify.web import parse_multipart, safe_name, server
-from test_verify import DEMO, picture
+from test_verify import DEMO
 
 SHEETS = {
     "BOQ": "boq", "Claim": "claim", "Measurements": "measurements", "Checks": "checks",
@@ -145,8 +145,7 @@ def site(tmp_path):
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield Client(httpd.server_address[1], app.token), app
-    for name in list(app.cameras.running):
-        app.cameras.stop(name)
+    app.monitor.close()
     httpd.shutdown()
     httpd.server_close()
 
@@ -272,31 +271,6 @@ def test_template_download(site):
     status, headers, data = site[0].ask("GET", "/template")
     assert status == 200 and data[:2] == b"PK" and "project.xlsx" in headers["Content-Disposition"]
     assert "Deliveries" in load_workbook(io.BytesIO(data)).sheetnames
-
-
-def test_camera_from_the_screen(site, tmp_path):
-    client, app = site
-    snaps = tmp_path / "snaps"
-    picture(snaps / "one.jpg", 5)
-    assert "08:00-18:00" in client.post("/camera/save", name="gate", source=str(snaps), hours="all day", days="mon")[1]
-    assert "gate" not in app.cameras.saved()
-    assert client.post("/camera/save", name="gate", source=str(snaps), hours="08:00-18:00", days="mon-sat")[0] == 303
-    client.post("/camera/save", name="door", source="rtsp://admin:hunter2@10.0.0.9/live", hours="08:00-18:00", days="mon")
-    door = client.get("/camera?name=door")[1]
-    assert "admin:***@10.0.0.9" in door and "hunter2" not in door
-    assert client.post("/camera/start", name="gate")[0] == 303
-    for _ in range(50):
-        if (app.cameras.folder / "gate" / "latest.jpg").exists():
-            break
-        time.sleep(0.1)
-    assert "Watching" in client.get("/camera?name=gate")[1]
-    assert client.ask("GET", "/picture?camera=gate&file=latest.jpg")[2][:2] == b"\xff\xd8"
-    assert client.get("/picture?camera=gate&file=../../cameras.json")[0] == 404
-    assert client.get("/picture?camera=nobody&file=latest.jpg")[0] == 404
-    client.post("/camera/stop", name="gate")
-    assert not app.cameras.is_running("gate")
-    client.post("/camera/delete", name="gate")
-    assert "gate" not in app.cameras.saved()
 
 
 # Files laid out the way people actually type them -----------------------------

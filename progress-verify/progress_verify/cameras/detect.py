@@ -1,0 +1,104 @@
+"""Finds people, vehicles and animals in a picture (D-FINE nano, Apache-2.0 licence)."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import threading
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+MODEL_NAME = "dfine_n_coco.onnx"
+MODEL_URL = ("https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/"
+             "89df95b0e8575ff9879f13351bafe69bbe8e6823/onnx/model.onnx")
+MODEL_SHA256 = "f7febe9695cd6f71120abbeb0642d3d6b6c6bcc36f0ba1d79b66d302b5860814"
+MODEL_BYTES = 15434994
+SIDE = 640
+NAMES = {0: "person", 1: "bicycle", 2: "car", 3: "motorbike", 5: "bus", 7: "truck",
+         14: "bird", 15: "cat", 16: "dog", 17: "horse", 18: "sheep", 19: "cow"}
+KINDS = {number: "person" if number == 0 else "vehicle" if number < 14 else "animal" for number in NAMES}
+
+
+@dataclass(frozen=True)
+class Found:
+    kind: str  # person, vehicle, animal
+    name: str
+    score: float
+    box: tuple[float, float, float, float]  # left, top, right, bottom, as shares of the picture
+
+
+def file_ok(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size != MODEL_BYTES:
+        return False
+    return hashlib.sha256(path.read_bytes()).hexdigest() == MODEL_SHA256
+
+
+def fetch_model(folder: Path, say=print) -> Path:
+    """Download the model once. A file that is not exactly the expected one is thrown away."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / MODEL_NAME
+    if file_ok(path):
+        return path
+    part = folder / (MODEL_NAME + ".part")
+    say("Downloading the person detector (15 MB, once)...")
+    try:
+        with urllib.request.urlopen(MODEL_URL, timeout=60) as response, part.open("wb") as out:
+            while (chunk := response.read(1 << 20)) and out.tell() <= MODEL_BYTES:
+                out.write(chunk)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise ValueError(f"The person detector could not be downloaded ({exc}). Check the internet connection.") from exc
+    if not file_ok(part):
+        part.unlink(missing_ok=True)
+        raise ValueError("The downloaded person detector is not the expected file, so it was not used.")
+    os.replace(part, path)
+    return path
+
+
+def overlap(a: tuple, b: tuple) -> float:
+    """Share of the two boxes' joint area that they have in common."""
+    wide = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    high = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    both = wide * high
+    total = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
+    return both / total if total > 0 else 0.0
+
+
+def without_doubles(found: list[Found]) -> list[Found]:
+    """Keep the surest of two boxes that cover the same thing, so people are not counted twice."""
+    kept: list[Found] = []
+    for one in sorted(found, key=lambda f: -f.score):
+        if not any(one.kind == other.kind and overlap(one.box, other.box) > 0.7 for other in kept):
+            kept.append(one)
+    return kept
+
+
+class Detector:
+    def __init__(self, path: Path, threads: int | None = None):
+        try:
+            import onnxruntime
+        except ImportError as exc:
+            raise ValueError("Person detection needs 'pip install onnxruntime'") from exc
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads or max(1, (os.cpu_count() or 2) // 2)
+        self.session = onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+        self.input = self.session.get_inputs()[0].name
+        self.lock = threading.Lock()  # one picture at a time, so cameras share the processor
+
+    def __call__(self, image: Image.Image, least: float = 0.3) -> list[Found]:
+        rgb = image.convert("RGB").resize((SIDE, SIDE), Image.BILINEAR)
+        data = np.asarray(rgb, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
+        with self.lock:
+            logits, boxes = self.session.run(["logits", "pred_boxes"], {self.input: data})
+        chance = 1 / (1 + np.exp(-logits[0]))
+        found = []
+        for number, score, (cx, cy, w, h) in zip(chance.argmax(1), chance.max(1), boxes[0]):
+            number = int(number)
+            if score >= least and number in NAMES:
+                box = tuple(float(np.clip(v, 0, 1)) for v in (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2))
+                found.append(Found(KINDS[number], NAMES[number], float(score), box))
+        return without_doubles(found)

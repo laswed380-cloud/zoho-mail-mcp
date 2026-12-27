@@ -6,25 +6,25 @@ website open in the same browser cannot drive it."""
 
 from __future__ import annotations
 
-import csv
 import html
 import io
-import json
 import os
 import re
 import secrets
 import shutil
-import threading
-import time
 import urllib.parse
+import urllib.request
 import webbrowser
 import zipfile
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .cameras import screen
+from .cameras.engine import Monitor
 from .document import page
 from .loaders import InputError, to_date
+from .names import RESERVED, valid_title
 from .runner import run_checks
 
 DEMO = Path(__file__).resolve().parent.parent / "samples" / "demo_project"
@@ -33,7 +33,7 @@ MAX_UNZIPPED = 600 * 1024 * 1024
 DATA_TYPES = (".xlsx", ".csv", ".json", ".xls")
 PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".pdf")
 DOWNLOADS = ("report.html", "report.md", "certificate.csv", "procurement.html", "procurement.md", "payables.csv")
-RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
+CAMERA_PATHS = ("/camera/", "/rule/", "/teach/", "/alert/", "/settings/")
 FORM_STYLE = """<style>
 form { margin: .4rem 0; } input, select, button { font: inherit; padding: .3rem .5rem; }
 button { cursor: pointer; } li { margin: .3rem 0; } form.inline { display: inline; } .msg { border: 1px solid #c90; padding: .5rem .8rem; }
@@ -53,10 +53,6 @@ def safe_name(name: str) -> str:
     if not name or name.split(".")[0].upper() in RESERVED:
         return ""
     return name[-150:]
-
-
-def valid_title(name: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,59}", name)) and name == name.strip() and name.upper() not in RESERVED
 
 
 def parse_multipart(body: bytes, content_type: str) -> tuple[dict[str, str], list[tuple[str, bytes]]]:
@@ -129,102 +125,18 @@ def _unzip(project: Path, data: bytes) -> list[str]:
     return skipped
 
 
-class Cameras:
-    """The saved cameras and the threads watching them."""
-
-    def __init__(self, data: Path):
-        self.folder = data / "cameras"
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.file = data / "cameras.json"
-        self.running: dict[str, tuple[threading.Thread, threading.Event]] = {}
-        self.errors: dict[str, str] = {}
-        self.lock = threading.Lock()
-
-    def saved(self) -> dict[str, dict]:
-        try:
-            return json.loads(self.file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-
-    def save(self, name: str, settings: dict) -> None:
-        from .watch import Settings, Watcher
-
-        if not valid_title(name):
-            raise InputError("A camera name may use letters, digits, spaces, - and _")
-        if not settings.get("source"):
-            raise InputError("Give the camera's address, a video file or a folder")
-        try:
-            settings["movement"] = float(settings.get("movement") or 1.0)
-            Watcher(Settings(name=name, **settings), self.folder / name)  # checks hours, days and zones
-        except ValueError as exc:
-            raise InputError(str(exc)) from exc
-        with self.lock:
-            cameras = self.saved()
-            cameras[name] = settings
-            self.file.write_text(json.dumps(cameras, indent=1), encoding="utf-8")
-
-    def delete(self, name: str) -> None:
-        self.stop(name)
-        with self.lock:
-            cameras = self.saved()
-            cameras.pop(name, None)
-            self.file.write_text(json.dumps(cameras, indent=1), encoding="utf-8")
-
-    def is_running(self, name: str) -> bool:
-        return name in self.running and self.running[name][0].is_alive()
-
-    def start(self, name: str) -> None:
-        from .watch import Settings, run
-
-        settings = self.saved().get(name)
-        if settings is None or self.is_running(name):
-            return
-        stop = threading.Event()
-        self.errors.pop(name, None)
-
-        def work():
-            try:
-                run(Settings(name=name, **settings), self.folder / name, stop)
-            except Exception as exc:  # shown on the camera page
-                self.errors[name] = str(exc)
-
-        thread = threading.Thread(target=work, daemon=True)
-        self.running[name] = (thread, stop)
-        thread.start()
-
-    def stop(self, name: str) -> None:
-        if name in self.running:
-            thread, stop = self.running.pop(name)
-            stop.set()
-            thread.join(timeout=15)
-
-
-def _rows(path: Path, last: int) -> list[list[str]]:
-    try:
-        with path.open(newline="", encoding="utf-8") as handle:
-            return list(csv.reader(handle))[1:][-last:][::-1]
-    except OSError:
-        return []
-
-
 class App:
     def __init__(self, data: str | Path):
         self.data = Path(data).expanduser().resolve()
         self.projects = self.data / "projects"
         self.projects.mkdir(parents=True, exist_ok=True)
-        self.cameras = Cameras(self.data)
+        self.monitor = Monitor(self.data)
         self.token = secrets.token_urlsafe(32)
 
     def project(self, name: str) -> Path:
         if not valid_title(name) or not (self.projects / name).is_dir():
             raise InputError("No such project")
         return self.projects / name
-
-    def camera(self, name: str) -> dict:
-        settings = self.cameras.saved().get(name)
-        if settings is None:
-            raise InputError("No such camera")
-        return settings
 
     # Pages ----------------------------------------------------------------
 
@@ -238,13 +150,17 @@ class App:
         items = "".join(f'<li><a href="/project?name={urllib.parse.quote(p)}">{e(p)}</a></li>' for p in projects)
         demo = self.form("/demo", "<button>Load the made-up demo project</button>") if DEMO.is_dir() else ""
         return (
-            "<h1>Site checks</h1><p class='note'>Progress, bills, quality, procurement and camera watch. Runs on this computer only.</p>"
-            "<h2>Projects</h2>" + (f"<ul>{items}</ul>" if items else "<p>None yet.</p>")
+            "<h1>Site checks</h1><p class='note'>Camera rules and alerts, and checks of progress, bills, quality and procurement. "
+            "Runs on this computer only.</p>"
+            "<h2>Cameras</h2><p><a href='/cameras'>Cameras and rules</a> · <a href='/report'>Daily report</a> · "
+            "<a href='/settings'>Phone alerts</a></p>"
+            "<p class='note'>Alerts when a rule you set is broken: someone where or when nobody should be, a round not done, "
+            "too many people, birds piling up, feed running out. It does not recognise shoplifting, find dead or sick birds, "
+            "or know who a person is.</p>"
+            "<h2>Paperwork projects</h2>" + (f"<ul>{items}</ul>" if items else "<p>None yet.</p>")
             + self.form("/project/new", '<input name="name" placeholder="Project name" required maxlength="60"> <button>New project</button>')
             + demo
             + '<p><a href="/template">Download the blank workbook</a>: fill in the sheets you need and upload it to a project.</p>'
-            "<h2>Camera watch</h2><p><a href='/cameras'>Cameras and alerts</a></p>"
-            "<p class='note'>Theft detection is not part of this program.</p>"
         )
 
     def project_page(self, name: str) -> str:
@@ -276,67 +192,6 @@ class App:
                              "<div class='note'>Excel, CSV or JSON files, photos, or a zip of a whole project folder. A file with the same name is replaced.</div>", upload=True))
         out.append("<h2>Check</h2>" + self.form("/project/run", hidden + '<label>Invoices payable as of</label><input type="date" name="as_of"> '
                                                   "<span class='note'>(empty means today)</span><br><button>Run the checks</button>"))
-        return "".join(out)
-
-    def cameras_page(self) -> str:
-        rows = "".join(
-            f'<li><a href="/camera?name={urllib.parse.quote(n)}">{e(n)}</a>: '
-            f"{'watching' if self.cameras.is_running(n) else 'stopped'}</li>"
-            for n in sorted(self.cameras.saved())
-        )
-        return (
-            "<p><a href='/'>Home</a></p><h1>Camera watch</h1>"
-            "<p class='note'>Raises an alert when a camera stops, freezes, goes dark, blurs or is moved, and when something "
-            "moves outside working hours. It cannot tell what moved. It is not theft detection.</p>"
-            + (f"<ul>{rows}</ul>" if rows else "<p>No camera saved.</p>")
-            + "<h2>Add or change a camera</h2>"
-            + self.form(
-                "/camera/save",
-                '<label>Name</label><input name="name" required maxlength="60"><br>'
-                '<label>Address, video file or folder</label><input name="source" required size="40" placeholder="rtsp://user:password@192.168.1.20/stream"><br>'
-                '<label>Working hours</label><input name="hours" value="08:00-18:00"><br>'
-                '<label>Working days</label><input name="days" value="mon-sat"><br>'
-                '<label>Movement needed (% of picture)</label><input name="movement" value="1.0" size="5"><br>'
-                '<label>Send alerts to (optional)</label><input name="notify" size="40" placeholder="https://ntfy.sh/a-long-secret-topic"><br>'
-                "<div class='note'>Only the alert's text is sent there, never a picture. Addresses with passwords are kept in a plain file on this computer.</div>"
-                "<button>Save</button>",
-            )
-        )
-
-    def camera_page(self, name: str) -> str:
-        settings, quoted = self.camera(name), urllib.parse.quote(name)
-        hidden = f'<input type="hidden" name="name" value="{e(name)}">'
-        folder = self.cameras.folder / name
-        running = self.cameras.is_running(name)
-        out = ["<p><a href='/cameras'>All cameras</a></p>", f"<h1>{e(name)}</h1>"]
-        source = re.sub(r"(//[^/@:]+:)[^/@]*@", r"\1***@", settings["source"])
-        out.append(f"<p>{e(source)}<br>Working {e(settings.get('hours'))}, {e(settings.get('days'))}.</p>")
-        if error := self.cameras.errors.get(name):
-            out.append(f"<p class='msg'>Stopped: {e(error)}</p>")
-        out.append(f"<p>{'Watching' if running else 'Not watching'}. "
-                   + self.form("/camera/stop" if running else "/camera/start", hidden + f"<button>{'Stop' if running else 'Start'}</button>", inline=True)
-                   + " " + self.form("/camera/delete", hidden + "<button>Delete camera</button>", inline=True) + "</p>")
-        latest = folder / "latest.jpg"
-        if latest.exists():
-            seen = datetime.fromtimestamp(latest.stat().st_mtime)
-            out.append(f"<p class='note'>Last picture saved {seen:%d %b %H:%M:%S}</p>"
-                       f'<img class="view" alt="latest picture" src="/picture?camera={quoted}&amp;file=latest.jpg">')
-        alerts = _rows(folder / "alerts.csv", 50)
-        out.append("<h2>Alerts</h2>")
-        if alerts:
-            body = "".join(
-                f"<tr><td>{e(r[0])}</td><td>{e(r[3])}</td><td>"
-                + (f'<a href="/picture?camera={quoted}&amp;file={urllib.parse.quote(r[4])}">picture</a>' if r[4] else "")
-                + "</td></tr>" for r in alerts if len(r) == 5
-            )
-            out.append(f'<div class="scroll"><table><tr><th>Time</th><th>Alert</th><th></th></tr>{body}</table></div>')
-        else:
-            out.append("<p>None.</p>")
-        activity = _rows(folder / "activity.csv", 48)
-        if activity:
-            body = "".join(f'<tr><td>{e(r[0])}</td><td class="n">{e(r[2])}</td><td class="n">{e(r[3])}</td></tr>' for r in activity if len(r) == 4)
-            out.append("<h2>Movement by hour</h2><div class='scroll'><table><tr><th>Hour</th><th class='n'>Minutes watched</th>"
-                       f"<th class='n'>Minutes with movement</th></tr>{body}</table></div>")
         return "".join(out)
 
     # Actions: each returns the page to go to next -----------------------------
@@ -375,23 +230,9 @@ class App:
                 said.append(f"Procurement: payable {run.purchases.data.contract.currency} {run.purchases.payable:,.2f}, "
                             f"held {run.purchases.held:,.2f}.")
             return here, " ".join(said)
-        if path.startswith("/camera/"):
-            there = f"/camera?name={urllib.parse.quote(name)}"
-            if path == "/camera/save":
-                self.cameras.stop(name)
-                self.cameras.save(name, {k: fields.get(k, "").strip() for k in ("source", "hours", "days", "movement", "notify")})
-                return there, "Saved. Press Start to watch."
-            self.camera(name)
-            if path == "/camera/start":
-                self.cameras.start(name)
-                time.sleep(1)  # long enough to report a wrong address
-                return there, ""
-            if path == "/camera/stop":
-                self.cameras.stop(name)
-                return there, ""
-            if path == "/camera/delete":
-                self.cameras.delete(name)
-                return "/cameras", f"Camera '{name}' removed. Its alerts and pictures were kept."
+        if path.startswith(CAMERA_PATHS):
+            if result := screen.post(self, path, fields):
+                return result
         raise InputError("Unknown action")
 
 
@@ -414,17 +255,17 @@ def handler(app: App, port: int):
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
+                             "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; "
                              "frame-ancestors 'none'; base-uri 'none'")
             for key, value in (extra or {}).items():
                 self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
 
-        def show(self, body: str, message: str = "", status: int = 200, refresh: bool = False):
+        def show(self, body: str, message: str = "", status: int = 200, script: bool = False):
             note = f"<p class='msg'>{e(message)}</p>" if message else ""
-            extra = '<meta http-equiv="refresh" content="20">' if refresh else ""
-            self.reply(status, page("Site checks", FORM_STYLE + extra + note + body).encode())
+            extra = '<script src="/static/draw.js"></script>' if script else ""
+            self.reply(status, page("Site checks", FORM_STYLE + note + body + extra).encode())
 
         def do_GET(self):
             if self.headers.get("Host") not in hosts:
@@ -436,11 +277,6 @@ def handler(app: App, port: int):
                     return self.show(app.home(), query.get("msg", ""))
                 if url.path == "/project":
                     return self.show(app.project_page(query.get("name", "")), query.get("msg", ""))
-                if url.path == "/cameras":
-                    return self.show(app.cameras_page(), query.get("msg", ""))
-                if url.path == "/camera":
-                    name = query.get("name", "")
-                    return self.show(app.camera_page(name), query.get("msg", ""), refresh=app.cameras.is_running(name))
                 if url.path == "/template":
                     from .templates import workbook_bytes
 
@@ -455,15 +291,17 @@ def handler(app: App, port: int):
                         return self.reply(200, path.read_bytes())
                     return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8" if file.endswith(".md") else "text/csv; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{file}"'})
-                if url.path == "/picture":
-                    app.camera(query.get("camera", ""))
-                    folder, file = app.cameras.folder / query["camera"], query.get("file", "")
-                    path = folder / file if file == "latest.jpg" else folder / "pictures" / safe_name(file)
-                    if not path.is_file():
-                        raise InputError("No such picture")
-                    return self.reply(200, path.read_bytes(), "image/jpeg")
+                found = screen.get(app, url.path, query)
+                if isinstance(found, str):
+                    script = url.path in ("/camera", "/area", "/teach")
+                    return self.show(found, query.get("msg", ""), script=script)
+                if found is not None:
+                    body, kind, extra = found
+                    return self.reply(200, body, kind, extra)
             except InputError as exc:
                 return self.show("<p><a href='/'>Home</a></p>", str(exc), 404)
+            except Exception as exc:  # show it rather than drop the connection
+                return self.show("<p><a href='/'>Home</a></p>", f"That did not work: {type(exc).__name__}: {exc}", 500)
             self.show("<p><a href='/'>Home</a></p>", "No such page", 404)
 
         def do_POST(self):
@@ -492,12 +330,16 @@ def handler(app: App, port: int):
             try:
                 target, message = app.act(path, fields, files)
             except InputError as exc:
-                back = {"/camera/save": "/cameras", "/project/new": "/"}.get(path)
-                name = urllib.parse.quote(fields.get("name", ""))
-                target = back or (f"/camera?name={name}" if path.startswith("/camera") else f"/project?name={name}")
+                if path.startswith(CAMERA_PATHS):
+                    target = screen.fallback(path, fields)
+                else:
+                    target = "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
                 message = str(exc)
             except PermissionError as exc:
-                target = f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
+                if path.startswith(CAMERA_PATHS):
+                    target = screen.fallback(path, fields)
+                else:
+                    target = f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
                 message = f"{Path(exc.filename or 'A file').name} could not be written or read. If it is open in Excel, close it and try again."
             except Exception as exc:  # show it rather than drop the connection
                 target, message = "/", f"That did not work: {type(exc).__name__}: {exc}"
@@ -520,22 +362,38 @@ def server(data: str | Path, port: int) -> tuple[ThreadingHTTPServer, App]:
     return httpd, app
 
 
+def running_at(address: str) -> bool:
+    """Is this program already answering there? Then a second start only has to open the screen."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(address, timeout=3) as response:
+            return response.headers.get("Server", "").startswith("SiteChecks")
+    except (OSError, ValueError):
+        return False
+
+
 def serve(data: str | Path, port: int = 8765, open_browser: bool = True) -> int:
     try:
         httpd, app = server(data, port)
     except OSError as exc:
-        print(f"Could not start on port {port} ({exc}). Is it already running? Try --port {port + 1}.")
+        address = f"http://127.0.0.1:{port}/"
+        if running_at(address):
+            print(f"Site checks is already running at {address}")
+            if open_browser:
+                webbrowser.open(address)
+            return 0
+        print(f"Could not start on port {port} ({exc}). Try --port {port + 1}.")
         return 2
     address = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"Site checks is running at {address}\nProjects are kept in {app.data}\nClose this window or press Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(address)
     try:
+        app.monitor.start_saved()  # cameras that were being watched before
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        for name in list(app.cameras.running):
-            app.cameras.stop(name)
+        app.monitor.close()
         httpd.server_close()
     return 0

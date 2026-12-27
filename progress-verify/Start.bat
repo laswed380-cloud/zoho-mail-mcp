@@ -1,25 +1,34 @@
 @echo off
-rem Site checks: double-click to start. The first time, it sets itself up (needs the internet).
+rem Site checks: double-click to start. The first time, and after an update, it sets itself up (needs the internet).
 setlocal
 cd /d "%~dp0"
-if exist ".venv\.ready" goto run
+set "VPY=.venv\Scripts\python.exe"
+"%VPY%" -c "import pip" >nul 2>&1
+if errorlevel 1 goto create
+fc /b requirements.txt ".venv\installed.txt" >nul 2>&1
+if errorlevel 1 goto install
+goto run
 
+:create
 set "PY=py -3"
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
 if errorlevel 1 set "PY=python"
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
 if errorlevel 1 goto nopython
+%PY% -m venv --clear .venv
+if errorlevel 1 goto failed
 
-echo Setting up. This happens once and takes a few minutes.
-%PY% -m venv .venv
+:install
+echo Setting up. This takes a few minutes.
+"%VPY%" -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 goto failed
-.venv\Scripts\python -m pip install --disable-pip-version-check -r requirements.txt opencv-python-headless
-if errorlevel 1 goto failed
-echo ok> ".venv\.ready"
+"%VPY%" -m progress_verify setup
+if errorlevel 1 echo The camera rules are not ready yet. The screen still opens, and it tries again when a camera starts.
+copy /y requirements.txt ".venv\installed.txt" >nul
 
 :run
-.venv\Scripts\python -m progress_verify serve %*
-pause
+"%VPY%" -m progress_verify serve %*
+if errorlevel 1 pause
 exit /b
 
 :nopython
@@ -29,6 +38,6 @@ pause
 exit /b 1
 
 :failed
-echo Setup did not finish. Check the internet connection and double-click this file again.
+echo Setup did not finish. Check the internet connection, close any Site checks window and double-click this file again.
 pause
 exit /b 1

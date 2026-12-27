@@ -1,0 +1,352 @@
+"""The rules: what should, or should not, be seen in an area, and when.
+
+A rule is given one look at a time and returns what it has to say. It keeps no
+files and reads no clock, so the same pictures and times give the same answers."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+import numpy as np
+from PIL import Image
+
+from ..watch import is_working, parse_days, parse_hours
+from .detect import Found
+from .teach import Model, cv
+
+SURENESS = {"low": 0.65, "normal": 0.5, "high": 0.35}
+SURE = 0.8  # one look is enough for a person or vehicle this clear
+SEEN = {"person": ("a person", "people"), "vehicle": ("a vehicle", "vehicles"), "animal": ("an animal", "animals")}
+# type -> (name on the screen, what it needs before it can run)
+TYPES = {
+    "seen": ("Nobody should be here", ""),
+    "visit": ("Someone must come here", ""),
+    "crowd": ("Not more than so many people", ""),
+    "idle": ("Something must keep moving here", "area"),
+    "cover": ("How much of the area something fills", "area teach"),
+}
+
+
+@dataclass
+class Look:
+    now: datetime
+    image: Image.Image | None  # None when there is no picture that can be judged
+    found: list[Found] | None = None  # None when the person detector did not run
+    lesson: Callable[[str], Model | None] = lambda thing: None
+    seconds: float = 2.0  # how much watching this look stands for
+
+
+@dataclass
+class Event:
+    kind: str  # alert, visit (someone came), done, unchecked
+    message: str
+    boxes: list = field(default_factory=list)
+    mask: np.ndarray | None = None  # part of the picture to colour in
+
+
+def window_of(now: datetime, hours: tuple, days: set[int]) -> tuple[datetime, datetime] | None:
+    """Start and end of the set hours that `now` falls in. A night belongs to the day it began."""
+    start, end = hours
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        begin = datetime.combine(day, start)
+        finish = datetime.combine(day if end > start else day + timedelta(days=1), end)
+        if begin <= now < finish and day.weekday() in days:
+            return begin, finish
+    return None
+
+
+def inside(point: tuple[float, float], area: list | None) -> bool:
+    if not area:
+        return True
+    x, y = point
+    crossed = False
+    for (x1, y1), (x2, y2) in zip(area, area[1:] + area[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            crossed = not crossed
+    return crossed
+
+
+def standing_in(box: tuple, area: list | None) -> bool:
+    """Is the bottom middle of the box, where the feet are, inside the area?"""
+    return inside(((box[0] + box[2]) / 2, min(box[3], 0.999)), area)
+
+
+def area_mask(area: list | None, wide: int, high: int) -> np.ndarray:
+    if not area:
+        return np.ones((high, wide), dtype=bool)
+    mask = np.zeros((high, wide), dtype=np.uint8)
+    cv().fillPoly(mask, [np.array([[x * wide, y * high] for x, y in area], dtype=np.int32)], 1)
+    return mask.astype(bool)
+
+
+class Latch:
+    """Turns a flickering yes/no into one alert.
+
+    It alerts when the answer was yes in `need` of the last `of` looks (one look is
+    enough when very sure) and, with `hold` set, in most looks of the last `hold`
+    seconds. It does not alert again until the answer has been no for `clear`
+    seconds, nor within `gap` seconds of its last alert."""
+
+    def __init__(self, hold: float = 0.0, clear: float = 60.0, gap: float = 300.0, need: int = 2, of: int = 3):
+        self.hold, self.clear, self.gap, self.need, self.of = hold, clear, gap, need, of
+        self.reset()
+        self.last_alert: datetime | None = None
+
+    def reset(self) -> None:
+        self.recent: list[bool] = []
+        self.window: deque[tuple[datetime, bool]] = deque()
+        self.since: datetime | None = None
+        self.last_yes: datetime | None = None
+        self.raised = False
+
+    def update(self, now: datetime, yes: bool, sure: bool = False) -> bool:
+        self.since = self.since or now
+        self.recent = (self.recent + [yes])[-self.of :]
+        self.window.append((now, yes))
+        while (now - self.window[0][0]).total_seconds() > self.hold:
+            self.window.popleft()
+        if yes:
+            self.last_yes = now
+        elif self.last_yes is None or (now - self.last_yes).total_seconds() >= self.clear:
+            self.raised = False
+        if not yes or self.raised or (sum(self.recent) < self.need and not sure):
+            return False
+        if self.hold and ((now - self.since).total_seconds() < self.hold
+                          or sum(answer for _, answer in self.window) < 0.7 * len(self.window)):
+            return False
+        if self.last_alert is not None and (now - self.last_alert).total_seconds() < self.gap:
+            return False
+        self.raised, self.last_alert = True, now
+        return True
+
+
+class Rule:
+    looks_for_people = False
+    sureness = SURENESS
+
+    def __init__(self, spec: dict, every: float):
+        self.spec, self.every = spec, every
+        self.id = spec.get("id", "")
+        self.label = spec.get("label") or TYPES[spec["type"]][0]
+        self.area = spec.get("area") or None
+        self.hours = parse_hours(spec.get("hours") or "00:00-24:00")
+        self.days = parse_days(spec.get("days") or "all")
+        self.least = self.sureness[spec.get("sureness") or "normal"]
+        self.minutes = float(spec.get("minutes") or 0)
+        self.state = ""  # a few words for the screen
+
+    def active(self, now: datetime) -> bool:
+        return is_working(now, self.hours, self.days)
+
+    def missing(self, taught: list[str]) -> str:
+        """What still has to be set before this rule runs."""
+        needs = TYPES[self.spec["type"]][1]
+        if "area" in needs and not self.area:
+            return "draw the area"
+        if "teach" in needs and self.spec.get("thing") not in taught:
+            return f"teach it what '{self.spec.get('thing')}' looks like"
+        return ""
+
+    def step(self, look: Look) -> list[Event]:
+        raise NotImplementedError
+
+
+class Seen(Rule):
+    looks_for_people = True
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.what = spec.get("what") or "person"
+        self.latch = Latch()
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.latch.reset()
+            return []
+        if look.found is None:
+            return []
+        hits = [f for f in look.found if f.kind == self.what and f.score >= self.least and standing_in(f.box, self.area)]
+        if not self.latch.update(look.now, bool(hits), sure=any(f.score >= SURE for f in hits)):
+            return []
+        one, many = SEEN[self.what]
+        return [Event("alert", f"{self.label}: {one if len(hits) == 1 else f'{len(hits)} {many}'} seen", hits)]
+
+
+class Crowd(Rule):
+    looks_for_people = True
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.limit = 1 if spec.get("limit") is None else int(spec["limit"])
+        self.latch = Latch(hold=self.minutes * 60)
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.latch.reset()
+            return []
+        if look.found is None:
+            return []
+        hits = [f for f in look.found if f.kind == "person" and f.score >= self.least and standing_in(f.box, self.area)]
+        self.state = f"{len(hits)} people now"
+        if not self.latch.update(look.now, len(hits) > self.limit):
+            return []
+        return [Event("alert", f"{self.label}: {len(hits)} people here (limit {self.limit})", hits)]
+
+
+class Visit(Rule):
+    """A round that must be done: once within the hours, or at least every so many minutes."""
+
+    looks_for_people = True
+    # Stricter than for alarms: a hen taken for a person would mark a missed round as done.
+    sureness = {"low": 0.75, "normal": 0.65, "high": 0.5}
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.window: tuple[datetime, datetime] | None = None
+        self.last: datetime | None = None  # a visit from before the program was restarted
+
+    def remember(self, when: datetime) -> None:
+        self.last = when
+
+    def _open(self, window: tuple, now: datetime) -> None:
+        self.window, self.seconds, self.streak = window, 0.0, 0
+        self.came: datetime | None = None
+        self.mark, self.marked_seconds, self.warned = now, 0.0, False
+        if self.last and window[0] <= self.last <= now:
+            self.came = self.mark = self.last
+
+    def _close(self) -> list[Event]:
+        (start, end), self.window = self.window, None
+        if self.minutes:
+            return []
+        between = f"between {start:%H:%M} and {end:%H:%M}"
+        if self.came:
+            return [Event("done", f"{self.label}: done at {self.came:%H:%M}")]
+        watched = min(1.0, self.seconds / (end - start).total_seconds())
+        if watched >= 0.5:
+            return [Event("alert", f"{self.label}: nobody came {between}")]
+        return [Event("unchecked", f"{self.label}: could not be checked {between} (watched {watched:.0%} of the time)")]
+
+    def step(self, look: Look) -> list[Event]:
+        window = window_of(look.now, self.hours, self.days)
+        events = self._close() if self.window and window != self.window else []
+        if window is None:
+            self.state = "waiting for its hours"
+            return events
+        if self.window is None:
+            self._open(window, look.now)
+        if look.found is None:
+            return events
+        self.seconds += look.seconds
+        self.marked_seconds += look.seconds
+        hits = [f for f in look.found if f.kind == "person" and f.score >= self.least and standing_in(f.box, self.area)]
+        self.streak = self.streak + 1 if hits else 0
+        if self.streak >= 2 or any(f.score >= SURE for f in hits):
+            if self.came is None or (look.now - self.came).total_seconds() > 600:
+                events.append(Event("visit", f"{self.label}: someone came at {look.now:%H:%M}", hits))
+            self.came = self.mark = look.now
+            self.marked_seconds, self.warned = 0.0, False
+        self.state = f"last visit {self.came:%H:%M}" if self.came else "nobody yet"
+        if self.minutes and not self.warned:
+            gone = (look.now - self.mark).total_seconds()
+            # Only when the camera saw enough of that time: a camera that was off proves nothing.
+            if gone >= self.minutes * 60 and self.marked_seconds >= gone / 2:
+                self.warned = True
+                events.append(Event("alert", f"{self.label}: nobody has come for {gone / 60:.0f} minutes"))
+        return events
+
+
+def _gray(image: Image.Image, wide: int = 480) -> np.ndarray:
+    high = max(1, round(image.height * wide / image.width))
+    small = np.asarray(image.convert("L").resize((wide, high), Image.BILINEAR), dtype=np.float32)
+    return cv().GaussianBlur(small, (5, 5), 0)
+
+
+def _change(now: np.ndarray, before: np.ndarray) -> np.ndarray:
+    """How much each point changed, after allowing for the light getting brighter or dimmer."""
+    gain = float(np.median((now + 1) / (before + 1)))
+    return np.abs((now + 1) - (before + 1) * gain)
+
+
+class Idle(Rule):
+    """A fan, gun, conveyor or worker that should keep moving."""
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.minutes = self.minutes or 30.0
+        self.reset()
+
+    def reset(self) -> None:
+        self.before = self.moved_at = None
+        self.warned = False
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.reset()
+            return []
+        if look.image is None:
+            self.before = self.moved_at = None
+            return []
+        gray = _gray(look.image)
+        if self.before is None or self.before.shape != gray.shape:
+            self.before, self.moved_at = gray, look.now
+            return []
+        area = area_mask(self.area, gray.shape[1], gray.shape[0])
+        moving = float((_change(gray, self.before)[area] > 20).mean()) > 0.005
+        self.before = gray
+        if moving:
+            self.moved_at, self.warned = look.now, False
+        still = (look.now - self.moved_at).total_seconds()
+        self.state = "moving" if still < 60 else f"still for {still / 60:.0f} minutes"
+        if self.warned or still < self.minutes * 60:
+            return []
+        self.warned = True
+        return [Event("alert", f"{self.label}: nothing has moved for {still / 60:.0f} minutes")]
+
+
+class Cover(Rule):
+    """The share of an area filled by a taught thing: birds, feed, a dust net, water."""
+
+    def __init__(self, spec: dict, every: float):
+        super().__init__(spec, every)
+        self.thing = spec.get("thing") or "thing"
+        self.above = spec.get("mode") != "below"
+        self.percent = float(spec.get("percent") or 50)
+        self.latch = Latch(hold=self.minutes * 60, clear=120, need=1, of=1)
+        self.looked: datetime | None = None
+        self.share: float | None = None
+
+    def step(self, look: Look) -> list[Event]:
+        if not self.active(look.now):
+            self.latch.reset()
+            return []
+        if look.image is None or (self.looked and 0 <= (look.now - self.looked).total_seconds() < 15):
+            return []
+        model = look.lesson(self.thing)
+        if model is None:
+            return []
+        self.looked = look.now
+        found = model.mask(look.image)
+        area = area_mask(self.area, found.shape[1], found.shape[0])
+        self.share = 100.0 * float(found[area].mean()) if area.any() else 0.0
+        self.state = f"{self.thing} fills {self.share:.0f}% now"
+        wrong = self.share > self.percent if self.above else self.share < self.percent
+        if not self.latch.update(look.now, wrong):
+            return []
+        limit = f"more than {self.percent:.0f}%" if self.above else f"less than {self.percent:.0f}%"
+        return [Event("alert", f"{self.label}: {self.thing} fills {self.share:.0f}% of the area ({limit})", mask=found & area)]
+
+
+KINDS = {"seen": Seen, "visit": Visit, "crowd": Crowd, "idle": Idle, "cover": Cover}
+
+
+def make(spec: dict, every: float) -> Rule:
+    if spec.get("type") not in KINDS:
+        raise ValueError(f"Unknown kind of rule '{spec.get('type')}'")
+    try:
+        return KINDS[spec["type"]](spec, every)
+    except KeyError as exc:
+        raise ValueError(f"Unknown choice {exc} in the rule '{spec.get('label', '')}'") from exc

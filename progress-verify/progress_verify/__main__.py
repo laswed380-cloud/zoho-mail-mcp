@@ -1,6 +1,7 @@
 """python -m progress_verify PROJECT_FOLDER   check the files in a folder
-python -m progress_verify serve            the screen in your browser
-python -m progress_verify watch ADDRESS    watch a camera, a video file or a folder of pictures
+python -m progress_verify serve            the screen in your browser: cameras, rules, alerts, projects
+python -m progress_verify setup            download the person detector the camera rules use
+python -m progress_verify watch ADDRESS    only the camera-fault and movement watch, without rules
 python -m progress_verify templates FILE   write the blank project workbook"""
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ def _check(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="progress_verify",
         description="Check a contractor's bill and supplier invoices against the records. "
-                    "Other commands: serve, watch, templates.",
+                    "Other commands: serve, setup, watch, templates.",
     )
     parser.add_argument("project", help="folder with the project workbook, or one file for each table")
     parser.add_argument("--out", help="where to write the reports (default: PROJECT/out)")
@@ -80,6 +81,22 @@ def _serve(argv: list[str]) -> int:
     return serve(args.data, args.port, not args.no_browser)
 
 
+def _setup(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="progress_verify setup", description="Get what the camera rules need, once.")
+    parser.add_argument("--data", default="~/progress-verify-data", help="where projects are kept")
+    args = parser.parse_args(argv)
+    from .cameras import detect, teach
+
+    try:
+        teach.cv()
+        detect.Detector(detect.fetch_model(Path(args.data).expanduser() / "models"))  # downloads, checks and loads it
+    except (ValueError, OSError) as exc:
+        print(f"The camera rules are not ready: {exc}", file=sys.stderr)
+        return 2
+    print("The camera rules are ready.")
+    return 0
+
+
 def _watch(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="progress_verify watch", description="Watch a camera for faults and movement.")
     parser.add_argument("source", help="rtsp:// or http:// address, webcam number, video file or folder of pictures")
@@ -133,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # a Windows code page cannot print every character
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    commands = {"serve": _serve, "watch": _watch, "templates": _templates}
+    commands = {"serve": _serve, "setup": _setup, "watch": _watch, "templates": _templates}
     if argv and argv[0] in commands:
         return commands[argv[0]](argv[1:])
     return _check(argv)
