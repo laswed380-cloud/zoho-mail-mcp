@@ -18,7 +18,7 @@ DEMO = Path(__file__).parent.parent / "samples" / "demo_project"
 
 
 def table(path, rows):
-    with path.open("w", newline="") as handle:
+    with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -42,15 +42,15 @@ def make(root, *, contract=None, bill=None, boq=None, claims=None, measurements=
          sops=None, previous=None):
     """A one-item project: BOQ item 1 is 100 m3 at 10; 50 is claimed and measured."""
     root.mkdir(exist_ok=True)
-    (root / "contract.json").write_text(json.dumps(contract or {}))
-    (root / "bill.json").write_text(json.dumps(bill or {"period_to": "2026-03-31"}))
+    (root / "contract.json").write_text(json.dumps(contract or {}), encoding="utf-8")
+    (root / "bill.json").write_text(json.dumps(bill or {"period_to": "2026-03-31"}), encoding="utf-8")
     table(root / "boq.csv", boq or [dict(item="1", description="Concrete", unit="m3", quantity=100, rate=10, sop="s" if sops else "")])
     table(root / "claim.csv", claims or [claim(50)])
     table(root / "measurements.csv", [measure(50)] if measurements is None else measurements)
     if checks:
         table(root / "checks.csv", checks)
     if sops:
-        (root / "sops.json").write_text(json.dumps({"sops": {"s": {"steps": sops}}}))
+        (root / "sops.json").write_text(json.dumps({"sops": {"s": {"steps": sops}}}), encoding="utf-8")
     if previous:
         table(root / "certified_previous.csv", previous)
     return root
@@ -266,7 +266,7 @@ def test_certificate_text_cannot_become_a_spreadsheet_formula(tmp_path):
     report, certificate = write_outputs(run(tmp_path / "p", boq=boq), tmp_path / "out")
     with certificate.open(encoding="utf-8-sig") as handle:
         assert list(csv.reader(handle))[1][1] == "'=HYPERLINK(1)|x"
-    assert "=HYPERLINK(1)\\|x" in report.read_text()
+    assert "=HYPERLINK(1)\\|x" in report.read_text(encoding="utf-8")
 
 
 def test_command_line(tmp_path, capsys):
@@ -338,7 +338,7 @@ def test_items_without_records_are_disclosed_in_progress(tmp_path):
     result = run(tmp_path / "p", boq=boq)
     assert result.progress_pct == D("12.5") and result.unmeasured == ["2"]
     report, _ = write_outputs(result, tmp_path / "out")
-    text = report.read_text()
+    text = report.read_text(encoding="utf-8")
     assert "1 item(s), 75.0% of the value, have no measurement record" in text
     assert "| 1 | 1,000.00 | 50.0% | 12.5% |" in text
 

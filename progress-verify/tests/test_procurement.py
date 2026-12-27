@@ -33,7 +33,7 @@ def check(root, orders=None, deliveries=None, invoices=None, contract=None, spec
           norms=None, stock=None, as_of=date(2026, 3, 31)):
     root.mkdir(exist_ok=True)
     if contract:
-        (root / "contract.json").write_text(json.dumps(contract))
+        (root / "contract.json").write_text(json.dumps(contract), encoding="utf-8")
     for name, rows in (("orders", orders or [order()]), ("deliveries", deliveries or [delivery()]),
                        ("invoices", invoices or [invoice()]), ("specifications", specs), ("labels", labels),
                        ("norms", norms), ("stock", stock)):
@@ -50,7 +50,7 @@ def test_only_what_was_accepted_is_payable(tmp_path):
     result = check(tmp_path / "p")
     assert (result.billed, result.payable, result.held) == (24000, 22000, 2000)
     assert said(result, "only 55 bag accepted and not yet billed") and said(result, "5 of 60 bag Cement rejected")
-    report = (tmp_path / "p" / "out" / "procurement.md").read_text()
+    report = (tmp_path / "p" / "out" / "procurement.md").read_text(encoding="utf-8")
     assert "| **Payable now** | **22,000.00** |" in report
     assert "INV1" in (tmp_path / "p" / "out" / "payables.csv").read_text(encoding="utf-8-sig")
 

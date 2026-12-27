@@ -86,14 +86,14 @@ def test_movement_outside_working_hours_alerts_once(tmp_path):
     watcher = Watcher(Settings(), tmp_path)
     kinds, now = feed(watcher, NIGHT, still(5) + walk() + walk())
     assert kinds == ["movement"]
-    saved = next(csv.DictReader((tmp_path / "alerts.csv").open()))
+    saved = next(csv.DictReader((tmp_path / "alerts.csv").open(encoding="utf-8")))
     assert saved["kind"] == "movement" and (tmp_path / "pictures" / saved["picture"]).is_file()
     kinds, _ = feed(watcher, now + timedelta(minutes=10), still(5) + walk())
     assert kinds == ["movement"]  # a new visit
     by_day = Watcher(Settings(), tmp_path / "d")
     assert feed(by_day, NOON, still(5) + walk())[0] == []
     by_day.flush()
-    row = next(csv.DictReader((tmp_path / "d" / "activity.csv").open()))
+    row = next(csv.DictReader((tmp_path / "d" / "activity.csv").open(encoding="utf-8")))
     assert row["hour"] == "2026-03-09 11:00" and float(row["minutes_with_movement"]) > 0
 
 
@@ -176,7 +176,7 @@ def test_recorded_video(tmp_path):
         writer.write(picture)
     writer.release()
     count = watch.run(Settings(source=str(video), every=1), tmp_path / "out", start=NIGHT)
-    rows = list(csv.DictReader((tmp_path / "out" / "alerts.csv").open()))
+    rows = list(csv.DictReader((tmp_path / "out" / "alerts.csv").open(encoding="utf-8")))
     assert count == 1 and rows[0]["kind"] == "movement" and rows[0]["time"].startswith("2026-03-07 22:00:1")
 
 
@@ -233,4 +233,4 @@ def test_an_alert_is_kept_while_the_log_is_open_in_excel(tmp_path, monkeypatch):
     assert kinds == ["offline"] and not (tmp_path / "alerts.csv").exists()
     locked[0] = False
     watcher.close()
-    assert [row["kind"] for row in csv.DictReader((tmp_path / "alerts.csv").open())] == ["offline"]
+    assert [row["kind"] for row in csv.DictReader((tmp_path / "alerts.csv").open(encoding="utf-8"))] == ["offline"]

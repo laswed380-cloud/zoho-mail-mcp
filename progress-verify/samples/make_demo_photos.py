@@ -52,7 +52,7 @@ SOURCES = [
 
 
 def rows(name: str) -> list[dict]:
-    with (PROJECT / name).open(newline="") as handle:
+    with (PROJECT / name).open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
 
 

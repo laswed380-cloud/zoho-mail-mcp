@@ -100,7 +100,7 @@ def test_tax_and_other_deductions(tmp_path):
     result = project(tmp_path / "p", contract=terms)
     assert (result.certified_gross, result.tax, result.retention, result.net) == (500, 90, 25, 555)
     report, certificate = write_outputs(result, tmp_path / "out")
-    assert "| Less TDS (2%) | 10.00 |" in report.read_text()
+    assert "| Less TDS (2%) | 10.00 |" in report.read_text(encoding="utf-8")
     assert "Add tax" in certificate.read_text(encoding="utf-8-sig")
 
 
@@ -136,7 +136,7 @@ def test_each_check_is_compared_with_the_one_before(tmp_path):
 
     def bill(day, qty):
         make(root, bill={"period_to": day}, measurements=[measure(qty)])
-        return write_outputs(verify(load_project(root)), out)[0].read_text()
+        return write_outputs(verify(load_project(root)), out)[0].read_text(encoding="utf-8")
 
     assert "Since the check" not in bill("2026-03-15", 30)
     later = bill("2026-03-31", 50)
@@ -144,7 +144,7 @@ def test_each_check_is_compared_with_the_one_before(tmp_path):
     assert "from 30.0% to 50.0%" in later
     assert "| 1 | 30 | 50 | +20 |" in bill("2026-03-31", 50)  # running it again changes nothing
     assert "Went down" in bill("2026-04-30", 40)
-    assert set(json.loads((out / "history.json").read_text())) == {"2026-03-15", "2026-03-31", "2026-04-30"}
+    assert set(json.loads((out / "history.json").read_text(encoding="utf-8"))) == {"2026-03-15", "2026-03-31", "2026-04-30"}
 
 
 def test_progress_can_be_checked_without_a_contractors_bill(tmp_path):
@@ -152,7 +152,7 @@ def test_progress_can_be_checked_without_a_contractors_bill(tmp_path):
     (root / "claim.csv").unlink()
     result = verify(load_project(root))
     assert (result.progress_pct, result.net) == (50, 0) and not result.issues
-    report = write_outputs(result, tmp_path / "out")[0].read_text()
+    report = write_outputs(result, tmp_path / "out")[0].read_text(encoding="utf-8")
     assert "No contractor's bill was given" in report and "Payment" not in report
 
 

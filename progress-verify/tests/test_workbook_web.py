@@ -46,12 +46,12 @@ def fill(book, demo=DEMO):
     for title, name in SHEETS.items():
         sheet = book[title]
         headings = [c.value for c in sheet[1]]
-        with (demo / f"{name}.csv").open(newline="") as handle:
+        with (demo / f"{name}.csv").open(newline="", encoding="utf-8") as handle:
             for number, row in enumerate(csv.DictReader(handle), start=2):
                 assert set(row) <= set(headings), (title, set(row) - set(headings))
                 for column, value in row.items():
                     sheet.cell(number, headings.index(column) + 1).value = typed(column, value)
-    sops = json.loads((demo / "sops.json").read_text())["sops"]
+    sops = json.loads((demo / "sops.json").read_text(encoding="utf-8"))["sops"]
     number = 2
     for key, sop in sops.items():
         for step in sop["steps"]:
@@ -62,7 +62,7 @@ def fill(book, demo=DEMO):
                 book["SOPs"].cell(number, index).value = value or None
             number += 1
 
-    contract = json.loads((demo / "contract.json").read_text())
+    contract = json.loads((demo / "contract.json").read_text(encoding="utf-8"))
     terms = {
         "Title": contract["title"], "Contract no": contract["contract_no"], "Currency": contract["currency"],
         "Start date": datetime.fromisoformat(contract["start_date"]),
@@ -73,7 +73,7 @@ def fill(book, demo=DEMO):
         "LD % per week": contract["ld_pct_per_week"], "LD cap %": contract["ld_cap_pct"],
         "Site latitude": contract["site"]["lat"], "Site longitude": contract["site"]["lon"],
     }
-    bill = json.loads((demo / "bill.json").read_text())
+    bill = json.loads((demo / "bill.json").read_text(encoding="utf-8"))
     values = {**terms, "Bill no": bill["bill_no"], "Period from": datetime.fromisoformat(bill["period_from"]),
               "Period to": datetime.fromisoformat(bill["period_to"])}
     for title in ("Contract", "Bill"):
@@ -303,14 +303,14 @@ def test_camera_from_the_screen(site, tmp_path):
 
 
 def rows(path, data):
-    with path.open("w", newline="") as handle:
+    with path.open("w", newline="", encoding="utf-8") as handle:
         csv.writer(handle).writerows(data)
 
 
 def real_world(root, boq_head=("S.No.", "Item", "Unit", "Qty.", "Rate in Rs.", "Amount (Rs)")):
     root.mkdir()
-    (root / "contract.json").write_text('{"currency": "INR", "retention_pct": 5}')
-    (root / "bill.json").write_text('{"period_to": "20-Dec-26"}')
+    (root / "contract.json").write_text('{"currency": "INR", "retention_pct": 5}', encoding="utf-8")
+    (root / "bill.json").write_text('{"period_to": "20-Dec-26"}', encoding="utf-8")
     rows(root / "boq.csv", [boq_head, ["", "EARTHWORK", "", "", "", ""], [1, "Excavation", "cum", "1,200", "Rs. 350/-", "4,20,000"],
                              [2, "Backfilling", "cum", 800, 150, "1,20,000"], ["", "Total", "", "", "", "5,40,000"]])
     rows(root / "claim.csv", [["S.No.", "Item", "Unit", "Qty Since Last Bill", "Qty Upto Date"], [1, "Excavation", "cum", 500, 500]])
@@ -329,8 +329,8 @@ def test_a_boq_as_people_type_it(tmp_path):
 def test_item_numbers_win_over_row_numbers_when_there_is_a_description(tmp_path):
     root = tmp_path / "p"
     root.mkdir()
-    (root / "contract.json").write_text("{}")
-    (root / "bill.json").write_text('{"period_to": "2026-12-20"}')
+    (root / "contract.json").write_text("{}", encoding="utf-8")
+    (root / "bill.json").write_text('{"period_to": "2026-12-20"}', encoding="utf-8")
     rows(root / "boq.csv", [["S.No", "Item", "Description", "Unit", "Qty", "Rate"], [1, "A.1", "Excavation", "cum", 10, 5]])
     assert list(load_project(root).boq) == ["A.1"]
 
