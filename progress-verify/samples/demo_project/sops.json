@@ -1,0 +1,35 @@
+{
+  "sops": {
+    "rcc": {
+      "name": "RCC footing",
+      "steps": [
+        {"id": "rebar", "name": "Reinforcement inspection", "photo_required": true},
+        {"id": "pour", "name": "Concrete pour", "after": ["rebar"], "photo_required": true},
+        {"id": "cube7", "name": "7-day cube test", "after": ["pour"], "min_days_after": {"pour": 7}, "blocking": false}
+      ]
+    },
+    "masonry": {
+      "name": "Brick masonry",
+      "steps": [
+        {"id": "mortar", "name": "Mortar mix check"},
+        {"id": "alignment", "name": "Line, level and plumb check", "after": ["mortar"], "photo_required": true}
+      ]
+    },
+    "plaster": {
+      "name": "Internal plaster",
+      "steps": [
+        {"id": "prep", "name": "Surface preparation"},
+        {"id": "apply", "name": "Plaster applied", "after": ["prep"]},
+        {"id": "cure", "name": "7-day curing check", "after": ["apply"], "min_days_after": {"apply": 7}, "blocking": false}
+      ]
+    },
+    "waterproofing": {
+      "name": "Terrace waterproofing",
+      "steps": [
+        {"id": "prep", "name": "Surface preparation"},
+        {"id": "membrane", "name": "Membrane applied", "after": ["prep"], "photo_required": true},
+        {"id": "pond", "name": "48-hour pond test", "after": ["membrane"], "min_days_after": {"membrane": 2}, "photo_required": true}
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+Item,Location,Quantity,Date,Source,Confirmed,Photos,Note
+1.1,Bay 1,260,2026-10-15,survey,yes,,
+1.1,Bay 1,270,2026-12-05,survey,yes,exc_bay1.jpg,
+1.1,Bay 2,210,2026-12-05,survey,yes,exc_bay2.jpg,
+2.1,Footings F1-F3,30,2026-10-20,site,yes,ftg_f1f3_pour.jpg,
+2.1,Footings F4-F6,48,2026-11-26,site,yes,ftg_f4f6_pour.jpg,
+2.1,Footings F7-F9,18,2026-11-30,site,yes,ftg_f7f9_pour.jpg,
+2.2,Footings F1-F6,7.6,2026-11-25,site,yes,,
+2.2,Footings F7-F9,2.9,2026-12-01,site,yes,,
+3.1,Floor 1,64,2026-11-10,site,yes,brick_f1.jpg,
+3.1,Floor 2,52,2026-12-08,site,yes,brick_f2.jpg,
+3.1,Floor 3,12,2026-12-18,site,yes,brick_f2.jpg,
+4.1,Floor 1,420,2026-11-28,site,yes,plaster_f1.jpg,
+4.1,Floor 2,260,2026-12-12,site,yes,plaster_f2.jpg,
+4.1,Floor 3,120,2026-12-19,ai,no,plaster_f3.jpg,camera estimate
+5.1,Floor 1,350,2026-12-15,site,yes,tiles_f1.jpg,
+6.1,Terrace A,160,2026-12-16,site,yes,wp_a_membrane.jpg,
+6.1,Terrace B,140,2026-12-17,site,yes,wp_b_membrane.jpg,

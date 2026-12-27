@@ -1,0 +1,8 @@
+Item,Description,Unit,Quantity,Rate,Amount,SOP
+1.1,Earthwork excavation in ordinary soil,m3,450,320,144000,
+2.1,RCC M25 in isolated footings,m3,120,7200,864000,rcc
+2.2,"Reinforcement steel Fe500, cut, bent and tied",t,14.5,78000,1131000,
+3.1,Brick masonry 230 mm in cement mortar 1:6,m3,210,6400,1344000,masonry
+4.1,Internal cement plaster 12 mm,m2,1800,290,522000,plaster
+5.1,Vitrified tile flooring 600x600,m2,650,1450,942500,
+6.1,Terrace waterproofing membrane,m2,300,620,186000,waterproofing

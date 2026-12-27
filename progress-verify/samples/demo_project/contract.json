@@ -1,0 +1,19 @@
+{
+  "contract_no": "DEMO/CIVIL/2026-07",
+  "title": "DEMO residential block (made-up data)",
+  "currency": "INR",
+  "start_date": "2026-08-01",
+  "completion_date": "2027-03-31",
+  "retention_pct": 5,
+  "retention_cap_pct": 5,
+  "advance_paid": 1000000,
+  "advance_recovery_pct": 10,
+  "variation_tolerance_pct": 5,
+  "ld_pct_per_week": 0.5,
+  "ld_cap_pct": 5,
+  "milestones": [
+    {"name": "Substructure complete", "due": "2026-11-30", "items": ["1.1", "2.1"]},
+    {"name": "Masonry complete", "due": "2027-01-15", "items": ["3.1"]}
+  ],
+  "site": {"lat": 12.9716, "lon": 77.5946, "radius_m": 250}
+}
