@@ -19,8 +19,9 @@ Needs Python 3.10 or newer and, for the first start, the internet.
 
 On Windows, double-click **`Start.bat`**. The first time, and after an update, it
 sets itself up. Then it opens the screen. To have it start by itself when you sign
-in, double-click **`Start with Windows.bat`** once (again to turn that off). The
-camera rules have not yet been run on a Windows computer.
+in, double-click **`Start with Windows.bat`** once (again to turn that off).
+If it says a part could not start with "DLL load failed", install the Microsoft
+[Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 Anywhere else:
 
@@ -68,7 +69,7 @@ webcam number, a video file or a folder of pictures also work.
 | Nobody should be here | a person, vehicle or animal is seen in the area, in the set hours | site after dark, shed at night, shop after closing |
 | Someone must come here | nobody is seen within the set hours, or for so many minutes | feeding round, watchman round, counter left empty |
 | Not more than so many people | more people are in the area | a room or pit with a limit |
-| Something must keep moving | nothing moves in the area for so many minutes | fan, anti-smog gun, conveyor |
+| Something must keep moving | nothing moves in the area for so many minutes | anti-smog gun, conveyor |
 | How much of the area something fills | more, or less, than a set share | birds piling in a corner, dust net taken down, open feed tray empty |
 
 Every camera is also checked for being off, stuck, black, blurred or moved.
@@ -79,8 +80,12 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
   day (the screen shows the share now), then set the limit above what you see.
 - "Feed running out" works only where the camera can see the feed itself, as in an
   open tray or trough. It cannot see inside a closed feeder.
+- "Something must keep moving" has not been tried on a real machine: switch yours off
+  once and see that the alert comes. A fast fan can look the same in every picture.
 - Night rules need cameras with night vision. A black picture is reported as a fault
   and not judged.
+- Teaching goes by colour and texture. A night-vision picture has no colour, so check
+  what a taught thing finds at night before relying on a night alert.
 
 ### Keeping it running
 
@@ -103,9 +108,11 @@ Every camera is also checked for being off, stuck, black, blurred or moved.
 | The same shed, birds taught by clicking | Sensible in even light. In hard sun, shadows are counted as birds and the figure reads high |
 | Live stream from a stand-in RTSP camera | Alert 13 seconds after start; "no picture" 60 seconds after it stopped; "back" 12 seconds after it returned |
 | Browser screen | Every step above done in a real browser |
+| Windows (GitHub's Windows Server, not Windows 10) | Setup with `Start.bat`, a second start, start at sign-in and the automatic tests all worked |
 
 **Not tested:** your cameras; night-vision footage; building-site footage; a dust net,
-feed level or a fan that stopped; real Telegram or email accounts; Windows.
+feed level or a machine that stopped; real Telegram or email accounts; a camera on a
+Windows computer.
 
 The poultry set starts its night rule on the stricter setting because of the second
 line. "Someone must come here" is always judged more strictly than an alarm.
