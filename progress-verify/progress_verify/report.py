@@ -220,7 +220,8 @@ def document(result: Result, since: monitor.Since | None = None) -> Doc:
         ["Quantities come from the measurement records. Nothing is measured from photos."],
         ["Photo dates and GPS can be edited; passing those checks is not proof."],
         ["Tax and deductions are simple percentages of this bill. Price escalation and new rates for extra quantities are not computed."],
-        ["Test results are judged only against the limits typed in; the tool knows no code or standard."],
+        ["Test results here are judged only against the limits typed in. Cube and steel results are checked against IS 456 and "
+         "IS 1786 on the project's 'Check cube and steel test results' page."],
         ["The engineer certifying the bill decides; this is a worksheet for that decision."],
     ])
     return doc

@@ -156,10 +156,10 @@ line. "Someone must come here" is always judged more strictly than an alarm.
 - **Monitoring:** progress against the plan.
 
 1. To see it work, press **Load the made-up demo project**, then **Run the checks**.
-2. To check a contractor's bill, or your purchases and invoices, from your own
-   spreadsheets, make a **New project** and press **Check a contractor's bill** or
-   **Check purchases and invoices** (both below).
-3. For everything else (quality, inspections, plan), download the **blank workbook**,
+2. To check a contractor's bill, your purchases and invoices, or cube and steel test
+   results, from your own spreadsheets, make a **New project** and press the matching
+   link (each is below).
+3. For everything else (defects, other tests, inspections, plan), download the **blank workbook**,
    fill in the sheets you need, upload it with the photos (a `.zip` is fine) and press
    **Run the checks**.
 
@@ -228,6 +228,40 @@ every typo. It does not compare with GSTR-2B.
 | Registers **made for the test**, one laid out like a Tally columnar export, with planted faults | Every fault reported |
 
 Not tested: a real export from your accounting program, and your own orders.
+
+## Check cube and steel test results
+
+Upload your **cube test register** and your **reinforcement test results** as you keep
+them: one row per cube or per sample, strengths or loads in kN, headings on up to three
+rows (7 and 28 days side by side is fine), or a laboratory's form with the casting date
+and grade above the table. What was read is shown to you before it is used.
+
+Concrete, by IS 456:2000 as amended (clauses 15.2.2, 15.4, 16.1, Tables 8 and 11; the
+amended wording is the one reproduced in CPWD Specifications 2019):
+
+- a sample is invalid if a cube is more than 15% from the average;
+- each result must reach fck - 3, and every four results in a row must average at least
+  fck + 3 or fck + 0.825 x standard deviation, whichever is more;
+- with less than 30 m3 and fewer than four samples, the average must reach fck + 4;
+- the number of samples against the quantity poured, where you write it.
+
+Steel, by IS 1786:2008 with Amendment 1: yield stress, tensile to yield ratio,
+elongation, weight per metre, bend and rebend, for Fe415 to Fe600.
+
+It also points out results that cannot be right: tested before casting, a "28-day"
+result dated a week after casting, a written average that is not the average, "OK"
+beside a failing result, and the same three strengths on different pours.
+
+### What this was tested on
+
+| Test | Result |
+| --- | --- |
+| The figures, against the pages of IS 456, IS 1786 and CPWD Specifications 2019 | Read from the documents |
+| Registers **made for the test** in seven layouts, including a copy of the layout of a municipal laboratory's cube test form, with planted faults | Every fault reported |
+
+Not tested: a real register or laboratory report of yours. A contract can ask for more
+than these standards, and later amendments can change the figures: check the edition
+your contract names. It cannot tell whether a cube or bar was really tested.
 
 ## Filling in the workbook
 
@@ -326,12 +360,12 @@ picture, so captions can sway it.
 
 ## Paperwork checks: not proven yet, and not done
 
-- **No real contractor's bill, accounting export or test report** of yours has been
-  through it yet. Real BOQs and real purchase lines have (see above). Compare its first
-  results with your own working.
+- **No real contractor's bill, accounting export, cube register or test report** of
+  yours has been through it yet. Real BOQs and real purchase lines have (see above).
+  Compare its first results with your own working.
 - Nothing is measured from photos. Quantities come from the measurement records.
-- It does not read PDFs or scans: it needs spreadsheets; test reports and labels are
-  typed in.
+- It does not read PDFs or scans: it needs spreadsheets; laboratory reports on paper
+  are typed in.
 - Photo dates and GPS can be edited.
 - Not computed: price escalation, new rates for quantity deviations, interest.
   Procurement amounts are before tax.

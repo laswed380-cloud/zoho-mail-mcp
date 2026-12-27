@@ -1,7 +1,8 @@
 """Quality control: test results against the limits you give, and the defect register.
 
-The tool knows no code or standard. It applies the limits typed into the test
-limits table, so those must be taken from the specification by a person."""
+This part applies only the limits typed into the test limits table, so those must be
+taken from the specification by a person. Cube and reinforcement results are judged
+against IS 456 and IS 1786 in labchecks."""
 
 from __future__ import annotations
 

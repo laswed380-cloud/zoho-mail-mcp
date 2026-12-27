@@ -20,7 +20,7 @@ from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import billscreen, buyscreen
+from . import billscreen, buyscreen, labscreen
 from .cameras import screen
 from .cameras.engine import Monitor
 from .document import page
@@ -171,7 +171,9 @@ class App:
                f"<p><a href='/bill?name={quoted}'><strong>Check a contractor's bill</strong></a>, step by step, "
                "from your own BOQ and bill spreadsheets.</p>",
                f"<p><a href='/buy?name={quoted}'><strong>Check purchases and invoices</strong></a> from your purchase "
-               "orders, delivery notes and purchase register.</p>"]
+               "orders, delivery notes and purchase register.</p>",
+               f"<p><a href='/lab?name={quoted}'><strong>Check cube and steel test results</strong></a> against IS 456 "
+               "and IS 1786.</p>"]
 
         results = []
         for label, stem, table in (("Bill, progress and quality check", "report", "certificate.csv"),
@@ -241,6 +243,9 @@ class App:
         if path.startswith("/buy/"):
             if result := buyscreen.post(self, path, fields, files):
                 return result
+        if path.startswith("/lab/"):
+            if result := labscreen.post(self, path, fields, files):
+                return result
         if path.startswith(CAMERA_PATHS):
             if result := screen.post(self, path, fields):
                 return result
@@ -255,6 +260,8 @@ def back(path: str, fields: dict) -> str:
         return billscreen.fallback(path, fields)
     if path.startswith("/buy/"):
         return buyscreen.fallback(path, fields)
+    if path.startswith("/lab/"):
+        return labscreen.fallback(path, fields)
     return "/" if path == "/project/new" else f"/project?name={urllib.parse.quote(fields.get('name', ''))}"
 
 
@@ -313,7 +320,8 @@ def handler(app: App, port: int):
                         return self.reply(200, path.read_bytes())
                     return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8" if file.endswith(".md") else "text/csv; charset=utf-8",
                                       {"Content-Disposition": f'attachment; filename="{file}"'})
-                pages = billscreen if url.path.startswith("/bill") else buyscreen if url.path.startswith("/buy") else screen
+                pages = (billscreen if url.path.startswith("/bill") else buyscreen if url.path.startswith("/buy")
+                         else labscreen if url.path == "/lab" or url.path.startswith("/lab/") else screen)
                 found = pages.get(app, url.path, query)
                 if isinstance(found, str):
                     script = url.path in ("/camera", "/area", "/teach")
