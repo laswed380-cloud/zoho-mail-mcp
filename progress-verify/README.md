@@ -31,7 +31,9 @@ The demo data is made up and has faults planted in it.
 
 ## Files in a project folder
 
-Tables may be `.xlsx` or `.csv`. Common column names are recognised.
+Tables may be `.xlsx` or `.csv`. Common column names are recognised. A price
+marked with another currency than the contract's is refused (`currency` defaults
+to INR).
 
 | File | Holds | Columns or fields |
 | --- | --- | --- |
@@ -74,6 +76,9 @@ such as a 28-day test, `"blocking": false`.
 - **Photos:** missing, reused or near-copied across locations, taken far from
   the site or long before the record.
 - **Schedule:** missed milestones, delay damages exposure.
+
+The report also shows progress weighted by contract value, item by item, and how
+much of that value has no measurement record at all.
 
 ## Optional: a model looks at the photos
 

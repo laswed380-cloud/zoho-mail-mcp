@@ -40,6 +40,27 @@ def _where(issue) -> str:
     return f"**{_md(place)}**: " if place else ""
 
 
+def _progress_by_value(result: Result) -> list[str]:
+    """Each item's share of the overall percentage: its value times how much of it is verified."""
+    boq = result.project.boq
+    total = sum((i.qty * i.rate for i in boq.values()), Decimal(0))
+    if not total:
+        return []
+    verified = {r.code: r.verified for r in result.items if r.in_boq}
+    rows, idle, idle_value = [], 0, Decimal(0)
+    for code, item in boq.items():
+        value = item.qty * item.rate
+        if code not in verified:
+            idle, idle_value = idle + 1, idle_value + value
+            continue
+        done = min(verified[code], item.qty) / item.qty if item.qty else Decimal(0)
+        rows.append([_md(code), _money(value), f"{done * 100:.1f}%", f"{done * value / total * 100:.1f}%"])
+    if idle:
+        rows.append([f"{idle} other item(s), no records", _money(idle_value), "0.0%", "0.0%"])
+    rows.append(["**Total**", f"**{_money(total)}**", "", f"**{result.progress_pct:.1f}%**"])
+    return ["## Progress by contract value", ""] + _table(["Item", "Contract value", "Verified", "Adds"], rows, 3)
+
+
 def markdown(result: Result) -> str:
     project = result.project
     contract, bill = project.contract, project.bill
@@ -67,6 +88,12 @@ def markdown(result: Result) -> str:
     if result.ld_exposure and not contract.deduct_ld:
         lines += [f"Delay damages exposure, not deducted: **{_money(result.ld_exposure)}**", ""]
     summary = f"Verified progress: {result.progress_pct:.1f}% of BOQ value."
+    if result.unmeasured:
+        boq = project.boq
+        missing = sum((boq[c].qty * boq[c].rate for c in result.unmeasured), Decimal(0))
+        whole = sum((i.qty * i.rate for i in boq.values()), Decimal(0))
+        share = missing / whole * 100 if whole else Decimal(0)
+        summary += f" {len(result.unmeasured)} item(s), {share:.1f}% of the value, have no measurement record and count as not done."
     if result.time_pct is not None:
         summary += f" Contract time used: {result.time_pct:.1f}%."
     lines += [summary, ""]
@@ -91,6 +118,8 @@ def markdown(result: Result) -> str:
           qty_text(r.held), qty_text(r.awaiting), qty_text(r.certified_cumulative)] for r in result.items],
         6,
     )
+
+    lines += _progress_by_value(result)
 
     held = [s for s in result.locations if s.holds]
     if held:

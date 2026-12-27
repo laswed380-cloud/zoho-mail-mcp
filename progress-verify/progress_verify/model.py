@@ -156,3 +156,4 @@ class Project:
     sops: dict[str, Sop] = field(default_factory=dict)
     # code -> (quantity, amount or None). None = no previous certificate file was given.
     certified_previous: dict[str, tuple[Decimal, Decimal | None]] | None = None
+    input_warnings: list[str] = field(default_factory=list)

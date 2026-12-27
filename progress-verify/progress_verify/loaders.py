@@ -73,6 +73,49 @@ PREVIOUS_COLUMNS = {
 }
 
 
+_WORD = r"(?<![A-Za-z])(?:{})(?![A-Za-z])"  # "AED1200" counts, "Rst" does not
+CURRENCY_MARKS = {
+    "INR": "₹|" + _WORD.format(r"INR|Rs\.?"),
+    "USD": r"\$|" + _WORD.format("USD"),
+    "EUR": "€|" + _WORD.format("EUR"),
+    "GBP": "£|" + _WORD.format("GBP"),
+    **{code: _WORD.format(code) for code in ("SAR", "AED", "QAR", "OMR", "KWD", "BHD")},
+}
+DOLLAR_CURRENCIES = {"USD", "AUD", "CAD", "SGD", "NZD", "HKD"}
+
+
+def currency_marks(text: str) -> set[str]:
+    return {code for code, pattern in CURRENCY_MARKS.items() if re.search(pattern, text, re.IGNORECASE)}
+
+
+def _foreign(marks: set[str], currency: str) -> list[str]:
+    return sorted(m for m in marks if m != currency and not (m == "USD" and currency in DOLLAR_CURRENCIES))
+
+
+def _format_marks(number_format: str) -> set[str]:
+    """Currencies named in an Excel number format such as '[$₹-4009]#,##0' or '"$"#,##0'."""
+    inside = re.findall(r"\[\$([^\-\]]*)", number_format or "")
+    outside = re.sub(r"\[[^\]]*\]", "", number_format or "")
+    return currency_marks(" ".join([*inside, outside]))
+
+
+def _check_currency(path: Path, rows: list, columns: list[int], currency: str, warnings: list[str] | None) -> None:
+    """A price in another currency would otherwise be read as the contract's currency."""
+    excel = path.suffix != ".csv"
+    formatted: set[str] = set()
+    for number, row in rows:
+        for col in columns:
+            if col >= len(row):
+                continue
+            value = row[col].value if excel else row[col]
+            if isinstance(value, str) and _foreign(currency_marks(value), currency):
+                raise InputError(f"{path.name} row {number}: '{value.strip()}' is not in the contract currency ({currency})")
+            if excel:
+                formatted.update(_foreign(_format_marks(row[col].number_format), currency))
+    if formatted and warnings is not None:
+        warnings.append(f"{path.name}: cells are formatted as {', '.join(sorted(formatted))} but the contract currency is {currency}: check which is right")
+
+
 def _norm_header(cell) -> str:
     text = re.sub(r"\(.*?\)", " ", str(cell or "").casefold())  # drop "(INR)" etc.
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
@@ -116,7 +159,10 @@ def _raw_sheets(path: Path):
         yield sheet.title, list(sheet.iter_rows())
 
 
-def read_table(path: Path, spec: dict, required: list[str]) -> list[tuple[int, dict]]:
+def read_table(
+    path: Path, spec: dict, required: list[str], money: tuple[str, ...] = (),
+    currency: str | None = None, warnings: list[str] | None = None,
+) -> list[tuple[int, dict]]:
     for _sheet, rows in _raw_sheets(path):
         excel = path.suffix != ".csv"
         for head_index, row in enumerate(rows[:30]):
@@ -124,6 +170,9 @@ def read_table(path: Path, spec: dict, required: list[str]) -> list[tuple[int, d
             columns = _match_header(values, spec)
             if not all(name in columns for name in required):
                 continue
+            if currency:
+                numbered = list(enumerate(rows[head_index:], start=head_index + 1))
+                _check_currency(path, numbered, [columns[n] for n in money if n in columns], currency, warnings)
             records = []
             for offset, data in enumerate(rows[head_index + 1 :], start=head_index + 2):
                 record = {}
@@ -146,7 +195,10 @@ def read_table(path: Path, spec: dict, required: list[str]) -> list[tuple[int, d
 def to_decimal(value, where: str) -> Decimal | None:
     if value is None:
         return None
-    text = re.sub(r"[,\s₹$€]|INR|Rs\.?", "", str(value))
+    text = str(value)
+    for pattern in CURRENCY_MARKS.values():
+        text = re.sub(pattern, "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[,\s]|/-$", "", text)
     if text in ("", "-"):
         return None
     try:
@@ -248,9 +300,9 @@ def load_contract(data: dict) -> Contract:
     return contract
 
 
-def load_boq(path: Path) -> dict[str, BoqItem]:
+def load_boq(path: Path, currency: str | None = None, warnings: list[str] | None = None) -> dict[str, BoqItem]:
     boq: dict[str, BoqItem] = {}
-    for row, rec in read_table(path, BOQ_COLUMNS, ["code", "description", "qty", "rate"]):
+    for row, rec in read_table(path, BOQ_COLUMNS, ["code", "description", "qty", "rate"], ("rate", "amount"), currency, warnings):
         where = f"{path.name} row {row}"
         if rec.get("qty") is None and rec.get("rate") is None:
             continue  # section heading or note
@@ -280,9 +332,9 @@ def load_boq(path: Path) -> dict[str, BoqItem]:
     return boq
 
 
-def load_claim(path: Path) -> list[ClaimLine]:
+def load_claim(path: Path, currency: str | None = None, warnings: list[str] | None = None) -> list[ClaimLine]:
     lines = []
-    for row, rec in read_table(path, CLAIM_COLUMNS, ["code"]):
+    for row, rec in read_table(path, CLAIM_COLUMNS, ["code"], ("rate", "amount_this"), currency, warnings):
         where = f"{path.name} row {row}"
         numbers = {n: to_decimal(rec.get(n), where) for n in
                    ("qty_previous", "qty_this", "qty_cumulative", "rate", "amount_this")}
@@ -363,9 +415,11 @@ def load_sops(data: dict) -> dict[str, Sop]:
     return sops
 
 
-def load_previous(path: Path) -> dict[str, tuple[Decimal, Decimal | None]]:
+def load_previous(
+    path: Path, currency: str | None = None, warnings: list[str] | None = None
+) -> dict[str, tuple[Decimal, Decimal | None]]:
     out = {}
-    for row, rec in read_table(path, PREVIOUS_COLUMNS, ["code", "qty"]):
+    for row, rec in read_table(path, PREVIOUS_COLUMNS, ["code", "qty"], ("amount",), currency, warnings):
         where = f"{path.name} row {row}"
         if rec.get("code") is None:
             continue
@@ -405,13 +459,16 @@ def load_project(folder: str | Path) -> Project:
         period_from=to_date(bill_data["period_from"], "bill.json period_from") if bill_data.get("period_from") else None,
         ld_deducted_previously=to_decimal(bill_data.get("ld_deducted_previously"), "bill.json") or ZERO,
     )
+    currency = next(iter(currency_marks(contract.currency)), contract.currency.strip().upper())
+    warnings: list[str] = []
     project = Project(
         root=root,
         contract=contract,
-        boq=load_boq(_find(root, "boq", True)),
+        boq=load_boq(_find(root, "boq", True), currency, warnings),
         bill=bill,
-        claim=load_claim(_find(root, "claim", True)),
+        claim=load_claim(_find(root, "claim", True), currency, warnings),
         sops=load_sops(_json(root, "sops.json", required=False)),
+        input_warnings=warnings,
     )
     _link_sops(project)
     for milestone in contract.milestones:
@@ -422,5 +479,5 @@ def load_project(folder: str | Path) -> Project:
     if path := _find(root, "checks", False):
         project.checks = load_checks(path)
     if path := _find(root, "certified_previous", False):
-        project.certified_previous = load_previous(path)
+        project.certified_previous = load_previous(path, currency, warnings)
     return project

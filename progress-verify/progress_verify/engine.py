@@ -103,6 +103,7 @@ class Result:
     possible_recovery: Decimal
     progress_pct: Decimal
     time_pct: Decimal | None
+    unmeasured: list[str]  # BOQ items with no measurement record
 
 
 def unit_key(unit: str) -> str:
@@ -117,13 +118,16 @@ def verify(project: Project, vision=None) -> Result:
     def issue(severity, category, message, code="", location=""):
         issues.append(Issue(severity, category, message, code, location))
 
+    for text in project.input_warnings:
+        issue("warning", "input", text)
+
     boq_total = sum((money(i.qty * i.rate) for i in project.boq.values()), ZERO)
     for item in project.boq.values():
         computed = money(item.qty * item.rate)
         if item.amount_stated is not None and abs(computed - item.amount_stated) > 1:
             issue("warning", "boq", f"BOQ amount {item.amount_stated:,.2f} is not quantity x rate ({computed:,.2f})", item.code)
     if contract.value is not None and abs(contract.value - boq_total) > 1:
-        issue("info", "contract", f"Contract value {contract.value:,.2f} differs from the BOQ total {boq_total:,.2f}")
+        issue("warning", "contract", f"Contract value {contract.value:,.2f} differs from the BOQ total {boq_total:,.2f}")
 
     # Evidence up to the bill date.
     measurements = [m for m in project.measurements if m.date <= bill.period_to]
@@ -353,6 +357,7 @@ def verify(project: Project, vision=None) -> Result:
         advance_recovery=advance, ld_exposure=ld_exposure, ld_deducted=ld_deducted,
         net=certified_gross - retention - advance - ld_deducted,
         possible_recovery=possible_recovery, progress_pct=progress_pct, time_pct=time_pct,
+        unmeasured=[c for c in project.boq if c not in {code for code, _ in measured}],
     )
 
 

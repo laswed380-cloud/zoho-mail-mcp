@@ -296,3 +296,47 @@ def test_claimed_quantity_without_item_number_is_an_input_error(tmp_path):
 def test_claim_in_another_unit_is_not_certified(tmp_path, unit, certified):
     result = run(tmp_path / "p", claims=[{**claim(50), "unit": unit}])
     assert result.certified_gross == certified
+
+
+@pytest.mark.parametrize("rate", ["$10", "USD 10", "AED10"])
+def test_price_in_another_currency_is_refused(tmp_path, rate):
+    boq = [dict(item="1", description="Concrete", unit="m3", quantity=100, rate=rate, sop="")]
+    with pytest.raises(InputError, match="not in the contract currency"):
+        load_project(make(tmp_path / "p", boq=boq))
+
+
+def test_currency_in_a_column_heading_counts_too(tmp_path):
+    boq = [{"item": "1", "description": "Concrete", "unit": "m3", "quantity": 100, "rate (USD)": 10}]
+    with pytest.raises(InputError, match="not in the contract currency"):
+        load_project(make(tmp_path / "p", boq=boq))
+
+
+@pytest.mark.parametrize("currency, rate", [("INR", "Rs. 10/-"), ("USD", "$10"), ("AED", "AED 10")])
+def test_price_in_the_contract_currency_is_read(tmp_path, currency, rate):
+    boq = [dict(item="1", description="Concrete", unit="m3", quantity=100, rate=rate, sop="")]
+    assert run(tmp_path / "p", boq=boq, contract={"currency": currency}).certified_gross == 500
+
+
+def test_excel_currency_format_is_pointed_out(tmp_path):
+    from openpyxl import Workbook
+
+    root = make(tmp_path / "p")
+    (root / "boq.csv").unlink()
+    book = Workbook()
+    book.active.append(["Item", "Description", "Unit", "Quantity", "Rate"])
+    book.active.append(["1", "Concrete", "m3", 100, 10])
+    book.active["E2"].number_format = '"$"#,##0.00'
+    book.save(root / "boq.xlsx")
+    result = verify(load_project(root))
+    assert result.certified_gross == 500 and said(result, "formatted as USD")
+
+
+def test_items_without_records_are_disclosed_in_progress(tmp_path):
+    boq = [dict(item="1", description="Concrete", unit="m3", quantity=100, rate=10, sop=""),
+           dict(item="2", description="Paint", unit="m2", quantity=100, rate=30, sop="")]
+    result = run(tmp_path / "p", boq=boq)
+    assert result.progress_pct == D("12.5") and result.unmeasured == ["2"]
+    report, _ = write_outputs(result, tmp_path / "out")
+    text = report.read_text()
+    assert "1 item(s), 75.0% of the value, have no measurement record" in text
+    assert "| 1 | 1,000.00 | 50.0% | 12.5% |" in text
