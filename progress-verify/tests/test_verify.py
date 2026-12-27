@@ -1,6 +1,7 @@
 import csv
 import json
 import random
+import zipfile
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -340,3 +341,40 @@ def test_items_without_records_are_disclosed_in_progress(tmp_path):
     text = report.read_text()
     assert "1 item(s), 75.0% of the value, have no measurement record" in text
     assert "| 1 | 1,000.00 | 50.0% | 12.5% |" in text
+
+
+def excel_boq(root, *line):
+    from openpyxl import Workbook
+
+    (root / "boq.csv").unlink()
+    book = Workbook()
+    book.active.append(["Item", "Description", "Unit", "Quantity", "Rate", "Amount"])
+    book.active.append(list(line))
+    book.save(root / "boq.xlsx")
+
+
+@pytest.mark.parametrize("line", [
+    ("1", "Concrete", "m3", "=10*10", "=2*5", None),  # would read as a heading and vanish
+    ("1", "Concrete", "m3", 100, 10, "=D2*E2"),
+])
+def test_formula_without_a_saved_result_is_refused(tmp_path, line):
+    root = make(tmp_path / "p")
+    excel_boq(root, *line)
+    with pytest.raises(InputError, match="no saved result"):
+        load_project(root)
+
+
+def test_formula_that_saved_empty_text_is_accepted(tmp_path):
+    root = make(tmp_path / "p")
+    excel_boq(root, "1", "Concrete", "m3", 100, 10, '=""')
+    written = root / "boq.xlsx"
+    with zipfile.ZipFile(written) as before:
+        parts = {name: before.read(name) for name in before.namelist()}
+    sheet = "xl/worksheets/sheet1.xml"
+    marked = parts[sheet].replace(b'<c r="F2">', b'<c r="F2" t="str">')  # as Excel saves it
+    assert marked != parts[sheet]
+    parts[sheet] = marked
+    with zipfile.ZipFile(written, "w") as after:
+        for name, data in parts.items():
+            after.writestr(name, data)
+    assert verify(load_project(root)).certified_gross == 500

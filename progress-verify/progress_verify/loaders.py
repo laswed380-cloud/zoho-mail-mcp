@@ -145,25 +145,37 @@ def _xlsx_value(cell, is_code: bool):
 
 
 def _raw_sheets(path: Path):
-    """Yield (sheet name, rows) where each row is a list of cells."""
+    """Yield (sheet name, rows, unsaved) where each row is a list of cells.
+
+    'unsaved' holds the (row, column) of formulas saved without a result, as
+    files written by a program often are. They would otherwise look empty.
+    """
     if path.suffix == ".csv":
         with path.open(newline="", encoding="utf-8-sig") as handle:
-            yield path.name, [list(r) for r in csv.reader(handle)]
+            yield path.name, [list(r) for r in csv.reader(handle)], set()
         return
     try:
         from openpyxl import load_workbook
     except ImportError as exc:
         raise InputError(f"{path.name}: reading Excel files needs 'pip install openpyxl'") from exc
     book = load_workbook(path, data_only=True)
+    source = load_workbook(path, data_only=False)
     for sheet in book.worksheets:
-        yield sheet.title, list(sheet.iter_rows())
+        rows = list(sheet.iter_rows())
+        unsaved = set()
+        for values, formulas in zip(rows, source[sheet.title].iter_rows()):
+            for value, formula in zip(values, formulas):
+                # A formula whose saved result is empty text reads as None with data_type "str".
+                if formula.data_type == "f" and value.value is None and value.data_type != "str":
+                    unsaved.add((value.row, value.column))
+        yield sheet.title, rows, unsaved
 
 
 def read_table(
     path: Path, spec: dict, required: list[str], money: tuple[str, ...] = (),
     currency: str | None = None, warnings: list[str] | None = None,
 ) -> list[tuple[int, dict]]:
-    for _sheet, rows in _raw_sheets(path):
+    for _sheet, rows, unsaved in _raw_sheets(path):
         excel = path.suffix != ".csv"
         for head_index, row in enumerate(rows[:30]):
             values = [c.value for c in row] if excel else row
@@ -177,6 +189,11 @@ def read_table(
             for offset, data in enumerate(rows[head_index + 1 :], start=head_index + 2):
                 record = {}
                 for name, col in columns.items():
+                    if name not in ("description", "note") and (offset, col + 1) in unsaved:
+                        raise InputError(
+                            f"{path.name} row {offset}: the {name} cell is a formula with no saved result. "
+                            "Open the file in Excel, save it and run again"
+                        )
                     cell = data[col] if col < len(data) else None
                     if excel:
                         value = _xlsx_value(cell, name == "code") if cell is not None else None
